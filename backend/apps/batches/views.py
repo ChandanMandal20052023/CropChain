@@ -6,6 +6,7 @@ from rest_framework import generics, status
 from rest_framework.permissions import SAFE_METHODS, IsAuthenticated
 from rest_framework.response import Response
 
+from apps.access import visible_batches
 from apps.accounts.permissions import IsVerified, role_required
 
 from .models import Batch
@@ -43,7 +44,7 @@ class BatchListCreateView(generics.ListCreateAPIView):
         return BatchSerializer
 
     def get_queryset(self):
-        queryset = Batch.objects.select_related(
+        queryset = visible_batches(self.request.user).select_related(
             "farm", "farm__owner", "created_by"
         )
         params = self.request.query_params
@@ -113,7 +114,13 @@ class BatchDetailView(generics.RetrieveUpdateDestroyAPIView):
         return BatchSerializer
 
     def get_queryset(self):
-        return Batch.objects.select_related(
+        # Reads are scoped; writes use the full queryset so the object
+        # permission returns 403 for a visible-but-foreign batch.
+        if self.request.method in SAFE_METHODS:
+            queryset = visible_batches(self.request.user)
+        else:
+            queryset = Batch.objects.all()
+        return queryset.select_related(
             "farm", "farm__owner", "created_by"
         )
 

@@ -147,7 +147,7 @@ class FarmAPITestCase(APITestCase):
         response = self.client.get(reverse("farm-list"))
         self.assertEqual(response.status_code, status.HTTP_401_UNAUTHORIZED)
 
-    def test_farm_list_filters_by_mine_and_search(self):
+    def test_farm_list_is_scoped_to_the_owner(self):
         Farm.objects.create(
             owner=self.other_farmer,
             name="Riverside Farm",
@@ -158,7 +158,8 @@ class FarmAPITestCase(APITestCase):
 
         response = self.client.get(reverse("farm-list"))
         self.assertEqual(response.status_code, status.HTTP_200_OK)
-        self.assertEqual(len(response.data), 2)
+        self.assertEqual(len(response.data), 1)
+        self.assertEqual(response.data[0]["farm_code"], self.farm.farm_code)
 
         response = self.client.get(reverse("farm-list"), {"mine": "true"})
         self.assertEqual(len(response.data), 1)
@@ -167,8 +168,52 @@ class FarmAPITestCase(APITestCase):
         response = self.client.get(
             reverse("farm-list"), {"search": "Riverside"}
         )
+        self.assertEqual(len(response.data), 0)
+
+        self.authenticate(self.admin)
+        response = self.client.get(reverse("farm-list"))
+        self.assertEqual(len(response.data), 2)
+
+        response = self.client.get(
+            reverse("farm-list"), {"search": "Riverside"}
+        )
         self.assertEqual(len(response.data), 1)
         self.assertEqual(response.data[0]["name"], "Riverside Farm")
+
+    def test_other_users_cannot_read_a_farm_detail(self):
+        self.authenticate(self.other_farmer)
+
+        response = self.client.get(
+            reverse("farm-detail", args=[self.farm.pk])
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_404_NOT_FOUND)
+
+    def test_non_owner_does_not_see_coordinates(self):
+        Farm.objects.filter(pk=self.farm.pk).update(
+            latitude=Decimal("7.147500"), longitude=Decimal("3.361900")
+        )
+        self.authenticate(self.other_farmer)
+
+        response = self.client.get(
+            reverse("farm-detail", args=[self.farm.pk])
+        )
+        # The farm is not visible at all to another farmer.
+        self.assertEqual(response.status_code, status.HTTP_404_NOT_FOUND)
+
+        inspector = User.objects.create_user(
+            email="inspector@example.com",
+            password=self.password,
+            role=User.Role.INSPECTOR,
+            is_verified=True,
+        )
+        self.authenticate(inspector)
+        response = self.client.get(
+            reverse("farm-detail", args=[self.farm.pk])
+        )
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertIsNone(response.data["latitude"])
+        self.assertIsNone(response.data["longitude"])
 
     def test_farm_detail_includes_batch_count(self):
         Batch.objects.create(

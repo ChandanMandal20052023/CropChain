@@ -185,7 +185,7 @@ class BatchAPITestCase(APITestCase):
         response = self.client.get(reverse("batch-list"))
         self.assertEqual(response.status_code, status.HTTP_401_UNAUTHORIZED)
 
-    def test_batch_list_filters(self):
+    def test_batch_list_is_scoped_to_the_owner(self):
         self.create_batch(status=Batch.Status.HARVESTED)
         self.create_batch(
             farm=self.other_farm,
@@ -196,7 +196,8 @@ class BatchAPITestCase(APITestCase):
 
         response = self.client.get(reverse("batch-list"))
         self.assertEqual(response.status_code, status.HTTP_200_OK)
-        self.assertEqual(len(response.data), 2)
+        self.assertEqual(len(response.data), 1)
+        self.assertEqual(response.data[0]["farm"]["id"], self.farm.pk)
 
         response = self.client.get(
             reverse("batch-list"), {"mine": "true"}
@@ -210,18 +211,35 @@ class BatchAPITestCase(APITestCase):
         self.assertEqual(len(response.data), 1)
 
         response = self.client.get(reverse("batch-list"), {"crop": "cass"})
-        self.assertEqual(len(response.data), 1)
-        self.assertEqual(response.data[0]["crop_name"], "Cassava")
+        self.assertEqual(len(response.data), 0)
 
         response = self.client.get(
             reverse("batch-list"), {"farm": self.other_farm.pk}
         )
-        self.assertEqual(len(response.data), 1)
+        self.assertEqual(len(response.data), 0)
 
         response = self.client.get(
             reverse("batch-list"), {"search": self.farm.farm_code}
         )
         self.assertEqual(len(response.data), 1)
+
+        self.authenticate(self.admin)
+        response = self.client.get(reverse("batch-list"))
+        self.assertEqual(len(response.data), 2)
+
+        response = self.client.get(reverse("batch-list"), {"crop": "cass"})
+        self.assertEqual(len(response.data), 1)
+        self.assertEqual(response.data[0]["crop_name"], "Cassava")
+
+    def test_other_users_cannot_read_a_batch_detail(self):
+        batch = self.create_batch()
+        self.authenticate(self.other_farmer)
+
+        response = self.client.get(
+            reverse("batch-detail", args=[batch.pk])
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_404_NOT_FOUND)
 
     def test_owner_can_update_a_batch(self):
         batch = self.create_batch()

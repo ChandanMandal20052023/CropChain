@@ -15,4 +15,10 @@ urlpatterns = [
         views.CertificateVerifyView.as_view(),
         name="certificate-verify",
     ),
+    # Download the stored certificate bytes.
+    path(
+        "certificates/<int:pk>/file/",
+        views.CertificateFileView.as_view(),
+        name="certificate-file",
+    ),
 ]

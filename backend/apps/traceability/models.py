@@ -58,8 +58,14 @@ class MilestoneEvent(models.Model):
     blockchain_tx_id = models.CharField(max_length=128, blank=True)
     blockchain_status = models.CharField(
         max_length=20,
-        choices=[("PENDING", "Pending"), ("CONFIRMED", "Confirmed"), ("FAILED", "Failed")],
-        default="PENDING",
+        choices=[
+            ("NOT_SUBMITTED", "Not submitted"),
+            ("PENDING", "Pending"),
+            ("SUBMITTED", "Submitted"),
+            ("CONFIRMED", "Confirmed"),
+            ("FAILED", "Failed"),
+        ],
+        default="NOT_SUBMITTED",
         db_index=True,
     )
     created_at = models.DateTimeField(auto_now_add=True)

@@ -1,207 +1,233 @@
 """API views for quality inspection and certificate management."""
 
 import hashlib
-import os
-from datetime import date
+import logging
+import mimetypes
 
-from django.core.files.storage import default_storage
-from django.core.files.base import ContentFile
-from django.utils import timezone
+from django.core.files.storage import storages
+from django.db.models import Q
+from django.http import FileResponse, Http404
+from django.shortcuts import get_object_or_404
 from rest_framework import generics, status
-from rest_framework.permissions import AllowAny, IsAuthenticated
+from rest_framework.exceptions import PermissionDenied
+from rest_framework.permissions import IsAuthenticated
+from rest_framework.parsers import FormParser, JSONParser, MultiPartParser
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from apps.accounts.models import User
-from apps.accounts.permissions import IsVerified, role_required
+from apps.access import (
+    can_issue_certificate,
+    can_view_all_records,
+    can_view_batch,
+    is_verified_inspector,
+)
+from apps.accounts.permissions import IsVerified
 from apps.audit.models import AuditLog
-from apps.audit.permissions import IsAuditAdmin
 from apps.batches.models import Batch
-from apps.batches.permissions import IsBatchOwnerOrAdmin
 
 from .models import Certificate
-from .permissions import IsCertificateOwnerOrAdmin
+from .serializers import CertificateCreateSerializer, CertificateSerializer
+
+logger = logging.getLogger(__name__)
 
 
-# Filetypes a browser may sniff; we trust actual content, not these names.
-ALLOWED_EXTENSIONS = {".pdf", ".png", ".jpg", ".jpeg", ".gif", ".tif", ".tiff"}
-MAX_UPLOAD_BYTES = 5 * 1024 * 1024  # 5 MB
+def visible_certificates(user):
+    """Certificates attached to batches the user may read, or their own."""
+    queryset = Certificate.objects.all()
+    if can_view_all_records(user):
+        return queryset
+    return queryset.filter(
+        Q(issued_by=user)
+        | Q(batch__created_by=user)
+        | Q(batch__farm__owner=user)
+        | Q(batch__events__actor=user)
+    ).distinct()
+
+
+def _get_visible_certificate(user, pk):
+    return get_object_or_404(
+        visible_certificates(user).select_related(
+            "batch", "batch__farm", "batch__created_by", "issued_by"
+        ),
+        pk=pk,
+    )
 
 
 class BatchCertificateListCreate(generics.ListCreateAPIView):
     """List or upload certificates for a batch."""
 
-    permission_classes = [IsVerified(), IsBatchOwnerOrAdmin]
-    queryset = Certificate.objects.all()
-    page_size = 50
-
-    def get_queryset(self):
-        batch = self.get_batch()
-        if isinstance(batch, Response):
-            return batch
-        return Certificate.objects.filter(batch=batch)
+    permission_classes = [IsVerified]
+    parser_classes = [MultiPartParser, FormParser, JSONParser]
+    pagination_class = None
 
     def get_batch(self):
-        batch_code = self.kwargs["batch_code"]
-        try:
-            return (
-                Batch.objects.select_related("farm", "farm__owner", "created_by")
-                .get(batch_code=batch_code)
+        if not hasattr(self, "_batch"):
+            batch = get_object_or_404(
+                Batch.objects.select_related(
+                    "farm", "farm__owner", "created_by"
+                ),
+                batch_code=self.kwargs["batch_code"],
             )
-        except Batch.DoesNotExist:
-            return Response(
-                {"detail": "Batch not found."},
-                status=status.HTTP_404_NOT_FOUND,
-            )
+            if not can_view_batch(self.request.user, batch):
+                raise Http404
+            self._batch = batch
+        return self._batch
+
+    def get_queryset(self):
+        return Certificate.objects.filter(batch=self.get_batch()).select_related(
+            "batch", "issued_by"
+        )
+
+    def get_serializer_class(self):
+        if self.request.method == "POST":
+            return CertificateCreateSerializer
+        return CertificateSerializer
 
     def get_serializer_context(self):
         context = super().get_serializer_context()
-        context["request"] = self.request
+        context["batch"] = self.get_batch()
         return context
 
-    def perform_create(self, serializer):
+    def create(self, request, *args, **kwargs):
         batch = self.get_batch()
-        if isinstance(batch, Response):
-            return
-        certificate = serializer.save(batch=batch, issued_by=self.request.user)
-        AuditLog.objects.log(
-            request=self.request,
-            actor=self.request.user,
+        if not can_issue_certificate(request.user, batch):
+            raise PermissionDenied(
+                "Only the batch owner, an inspector, or an administrator "
+                "may attach a certificate."
+            )
+
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        certificate = serializer.save()
+
+        AuditLog.objects.log_safe(
+            request=request,
+            actor=request.user,
             action="quality.certificate.created",
             entity_type="batch",
             entity_id=batch.batch_code,
-            metadata={"certificate_id": certificate.pk, "certificate_type": certificate.certificate_type},
-        )
-
-
-class CertificateSerializer:
-    """Serialize a quality certificate for API responses."""
-
-    def __init__(self, cert, request=None):
-        self.cert = cert
-        self.request = request
-
-    def _public_filename(self):
-        # Expose only the relative storage path, never a filesystem path.
-        if self.cert.storage_path:
-            return os.path.basename(self.cert.storage_path)
-        return ""
-
-    def data(self):
-        original_name = (
-            self.cert.original_name if self.cert.original_name else ""
-        )
-        return {
-            "id": self.cert.pk,
-            "batch_code": self.cert.batch.batch_code,
-            "certificate_type": self.cert.certificate_type,
-            "issued_by": {
-                "id": self.cert.issued_by.pk,
-                "email": self.cert.issued_by.email,
-                "role": self.cert.issued_by.role,
+            metadata={
+                "certificate_id": certificate.pk,
+                "certificate_type": certificate.certificate_type,
+                "sha256": certificate.sha256,
             },
-            "organization": self.cert.organization,
-            "certificate_file": self._public_filename(),
-            "original_file_name": original_name,
-            "issue_date": self.cert.issue_date.isoformat() if self.cert.issue_date else None,
-            "sha256": self.cert.sha256,
-            "created_at": self.cert.created_at,
-            "updated_at": self.cert.updated_at,
-        }
+        )
+
+        return Response(
+            CertificateSerializer(certificate).data,
+            status=status.HTTP_201_CREATED,
+        )
 
 
 class CertificateFileView(APIView):
-    """Download a certificate file by ID (authenticated, authorized)."""
+    """Download the stored certificate bytes as a file response."""
 
-    permission_classes = [IsAuthenticated, IsCertificateOwnerOrAdmin]
+    permission_classes = [IsAuthenticated]
 
     def get(self, request, pk):
-        try:
-            cert = Certificate.objects.get(pk=pk)
-        except Certificate.DoesNotExist:
-            return Response(
-                {"detail": "Certificate not found."},
-                status=status.HTTP_404_NOT_FOUND,
-            )
+        cert = _get_visible_certificate(request.user, pk)
 
         if not cert.storage_path:
             return Response(
-                {"detail": "No certificate file stored."},
+                {"detail": "No certificate file is stored."},
                 status=status.HTTP_404_NOT_FOUND,
             )
 
-        # Resolve to a filename only; the storage backend decides the real
-        # location. We never expose absolute filesystem paths.
-        from django.core.files.storage import storages
+        storage = storages["default"]
+        if not storage.exists(cert.storage_path):
+            return Response(
+                {"detail": "The certificate file is no longer available."},
+                status=status.HTTP_404_NOT_FOUND,
+            )
 
+        content_type = (
+            cert.content_type
+            or mimetypes.guess_type(cert.original_name or "certificate.pdf")[0]
+            or "application/octet-stream"
+        )
+        filename = cert.original_name or f"certificate-{cert.pk}"
         try:
-            with storages["default"].open(cert.storage_path, "rb") as fh:
-                content = fh.read()
+            handle = storage.open(cert.storage_path, "rb")
         except FileNotFoundError:
             return Response(
-                {"detail": "Certificate file is no longer available."},
+                {"detail": "The certificate file is no longer available."},
                 status=status.HTTP_404_NOT_FOUND,
             )
-
-        return Response(
-            {"file": content.decode("latin-1") if False else content.decode("utf-8", errors="replace")},
-            status=status.HTTP_200_OK,
+        return FileResponse(
+            handle,
+            as_attachment=True,
+            filename=filename,
+            content_type=content_type,
         )
 
 
 class CertificateVerifyView(APIView):
-    """Verify a certificate by comparing its stored SHA-256 hash to the file."""
+    """Verify a certificate by recomputing the SHA-256 of its stored file."""
 
-    permission_classes = [IsAuthenticated, IsCertificateOwnerOrAdmin]
+    permission_classes = [IsAuthenticated]
 
     def post(self, request, pk):
-        try:
-            cert = Certificate.objects.get(pk=pk)
-        except Certificate.DoesNotExist:
-            return Response(
-                {"detail": "Certificate not found."},
-                status=status.HTTP_404_NOT_FOUND,
+        cert = _get_visible_certificate(request.user, pk)
+
+        allowed = (
+            request.user.is_admin_role
+            or cert.issued_by_id == request.user.id
+            or is_verified_inspector(request.user)
+            or cert.batch.created_by_id == request.user.id
+            or cert.batch.farm.owner_id == request.user.id
+        )
+        if not allowed:
+            raise PermissionDenied(
+                "Only the issuer, the batch owner, an inspector, or an "
+                "administrator may verify this certificate."
             )
 
-        if not cert.storage_path:
+        if not cert.storage_path or not cert.sha256:
             return Response(
-                {"detail": "This certificate has no uploaded file."},
+                {"detail": "This certificate has no stored file to verify."},
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
-        stored_hash = cert.sha256
-        if not stored_hash:
-            return Response(
-                {"detail": "No SHA-256 hash is stored for this certificate."},
-                status=status.HTTP_400_BAD_REQUEST,
-            )
-
-        from django.core.files.storage import storages
-
+        storage = storages["default"]
         try:
-            with storages["default"].open(cert.storage_path, "rb") as fh:
-                actual_hash = hashlib.sha256(fh.read()).hexdigest()
+            with storage.open(cert.storage_path, "rb") as handle:
+                actual_hash = hashlib.sha256(handle.read()).hexdigest()
         except FileNotFoundError:
             cert.status = Certificate.Status.FAILED
             cert.save(update_fields=["status", "updated_at"])
             return Response(
-                {"detail": "The stored certificate file is no longer available."},
+                {
+                    "detail": "The stored certificate file is no longer "
+                    "available.",
+                    "verified": False,
+                    "status": cert.status,
+                },
                 status=status.HTTP_404_NOT_FOUND,
             )
 
-        verified = actual_hash == stored_hash
-        if verified:
-            cert.status = Certificate.Status.VERIFIED
-        else:
-            cert.status = Certificate.Status.FAILED
+        verified = actual_hash == cert.sha256
+        cert.status = (
+            Certificate.Status.VERIFIED
+            if verified
+            else Certificate.Status.FAILED
+        )
         cert.save(update_fields=["status", "updated_at"])
+
+        AuditLog.objects.log_safe(
+            request=request,
+            actor=request.user,
+            action="quality.certificate.verified",
+            entity_type="certificate",
+            entity_id=cert.pk,
+            metadata={"verified": verified},
+        )
 
         return Response(
             {
                 "cert_id": cert.pk,
                 "certificate_type": cert.certificate_type,
                 "verified": verified,
-                "stored_sha256": stored_hash,
+                "stored_sha256": cert.sha256,
                 "actual_sha256": actual_hash,
                 "status": cert.get_status_display(),
             },
