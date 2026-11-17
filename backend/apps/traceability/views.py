@@ -1,107 +1,90 @@
 """API views for batch traceability and milestone events."""
 
-from django.db import transaction
-from django.db.models import Max
-from django.utils import timezone
-from rest_framework import generics, status
-from rest_framework.exceptions import PermissionDenied
-from rest_framework.permissions import AllowAny
-from rest_framework.response import Response
-from rest_framework.views import APIView
+import logging
 
+from django.db import transaction
+from django.http import Http404
+from django.shortcuts import get_object_or_404
+from rest_framework import generics, status
+from rest_framework.permissions import IsAuthenticated
+from rest_framework.response import Response
+
+from apps.access import can_view_batch
 from apps.accounts.models import User
-from apps.accounts.permissions import IsVerified, role_required
+from apps.accounts.permissions import IsVerified
 from apps.audit.models import AuditLog
-from apps.audit.permissions import IsAuditAdmin
 from apps.batches.models import Batch
-from apps.batches.permissions import IsBatchOwnerOrAdmin
 
 from .models import MilestoneEvent
 from .permissions import IsBatchEventActorOrAdmin
+from .serializers import (
+    MilestoneEventCreateSerializer,
+    MilestoneEventSerializer,
+)
+
+logger = logging.getLogger(__name__)
 
 
 class BatchEventListCreate(generics.ListCreateAPIView):
     """Record and list traceability milestone events for a batch."""
 
-    permission_classes = [IsVerified(), IsBatchEventActorOrAdmin]
+    permission_classes = [IsAuthenticated, IsVerified, IsBatchEventActorOrAdmin]
     pagination_class = None
+
+    def get_batch(self):
+        if not hasattr(self, "_batch"):
+            self._batch = get_object_or_404(
+                Batch.objects.select_related("farm", "farm__owner", "created_by"),
+                batch_code=self.kwargs["batch_code"],
+            )
+        return self._batch
 
     def get_queryset(self):
         batch = self.get_batch()
+        if not can_view_batch(self.request.user, batch):
+            raise Http404
         return (
             MilestoneEvent.objects.filter(batch=batch)
-            .select_related(
-                "actor", "batch", "related_certificate", "related_handoff"
-            )
+            .select_related("actor", "batch")
             .order_by("-occurred_at", "-id")
         )
 
-    def get_batch(self):
-        batch_code = self.kwargs["batch_code"]
-        try:
-            return Batch.objects.prefetch_related(
-                "farm", "farm__owner", "created_by"
-            ).get(batch_code=batch_code)
-        except Batch.DoesNotExist:
-            return Response(
-                {"detail": "Batch not found."},
-                status=status.HTTP_404_NOT_FOUND,
-            )
+    def get_serializer_class(self):
+        if self.request.method == "POST":
+            return MilestoneEventCreateSerializer
+        return MilestoneEventSerializer
 
-    def _resolve_actor(self, request):
-        # Never trust the client for the actor: the authenticated user is
-        # always the actor. An admin sees this helper without extra checks.
-        user = request.user
-        if not user.is_authenticated:
-            raise PermissionDenied("Authentication credentials were not provided.")
-        return user
-
-    def _resolve_organization(self, request, actor):
-        # A business actor operates through the organization it declares.
-        # For farmer accounts there is no organization concept, so we fall
-        # back to the farm owner which is the same as the farmer.
-        if actor.role == User.Role.FARMER:
-            farm = self.get_batch().farm
-            return farm.owner.pk
-        return actor.pk
+    def get_serializer_context(self):
+        context = super().get_serializer_context()
+        context["batch"] = self.get_batch()
+        return context
 
     def create(self, request, *args, **kwargs):
         batch = self.get_batch()
-        if isinstance(batch, Response):
-            return batch
-
-        serializer = self.get_serializer(
-            data=request.data, context={"request": request, "batch": batch}
-        )
+        serializer = self.get_serializer(data=request.data)
         serializer.is_valid(raise_exception=True)
 
-        actor = self._resolve_actor(request)
-        organization = self._resolve_organization(request, actor)
+        actor = request.user
+        organization = self._resolve_organization(actor, batch)
 
-        # Lock the batch row so two concurrent submissions cannot race on
-        # the same event store and produce non-monotonic timestamps.
         with transaction.atomic():
-            batch.refresh_from_db()
-            event = MilestoneEvent.objects.create(
+            event = serializer.save(
                 batch=batch,
                 actor=actor,
-                organization=organization,
                 actor_email=actor.email,
-                event_type=serializer.validated_data["event_type"],
-                occurred_at=serializer.validated_data["occurred_at"],
-                quantity=serializer.validated_data.get("quantity"),
-                unit=serializer.validated_data.get("unit"),
-                notes=serializer.validated_data.get("notes", ""),
-                metadata=serializer.validated_data.get("metadata", {}),
+                organization=organization,
             )
 
-        AuditLog.objects.log(
+        # An event is stored off-chain first; it is explicitly NOT_SUBMITTED
+        # until a ledger transaction for it exists. Audit failures must never
+        # turn a committed event into a 500.
+        AuditLog.objects.log_safe(
             request=request,
             actor=actor,
             action="traceability.event.created",
             entity_type="batch",
             entity_id=batch.batch_code,
-            metadata={"event_type": event.event_type},
+            metadata={"event_id": event.pk, "event_type": event.event_type},
         )
 
         return Response(
@@ -109,31 +92,12 @@ class BatchEventListCreate(generics.ListCreateAPIView):
             status=status.HTTP_201_CREATED,
         )
 
+    def _resolve_organization(self, actor, batch):
+        """Resolve the acting organization without trusting the client.
 
-class MilestoneEventSerializer:
-    """Serialize a milestone event for API responses."""
-
-    def __init__(self, event):
-        self.event = event
-
-    def data(self):
-        return {
-            "id": self.event.pk,
-            "batch_code": self.event.batch.batch_code,
-            "event_type": self.event.event_type,
-            "event_type_label": self.event.get_event_type_display(),
-            "occurred_at": self.event.occurred_at,
-            "actor": {
-                "id": self.event.actor.pk if self.event.actor else None,
-                "email": self.event.actor.email if self.event.actor else None,
-                "role": self.event.actor.role if self.event.actor else None,
-            },
-            "organization": self.event.organization,
-            "quantity": self.event.quantity,
-            "unit": self.event.unit,
-            "notes": self.event.notes,
-            "metadata": self.event.metadata,
-            "submitted_to_blockchain": self.event.submitted_to_blockchain,
-            "blockchain_tx_id": self.event.blockchain_tx_id,
-            "blockchain_status": self.event.blockchain_status,
-        }
+        Farmers act for the farm they own; every other role acts for its own
+        account. The legacy integer column keeps this value for compatibility.
+        """
+        if actor.role == User.Role.FARMER:
+            return batch.farm.owner_id
+        return actor.pk

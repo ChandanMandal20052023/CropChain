@@ -4,6 +4,7 @@ from django.contrib.auth import get_user_model
 from rest_framework import serializers
 from rest_framework.exceptions import PermissionDenied
 
+from apps.access import is_admin
 from apps.accounts.serializers import UserSummarySerializer
 
 from .models import Farm
@@ -45,6 +46,23 @@ class FarmSerializer(serializers.ModelSerializer):
         if annotated is not None:
             return annotated
         return obj.batches.count()
+
+    def to_representation(self, instance):
+        data = super().to_representation(instance)
+        request = self.context.get("request")
+        user = getattr(request, "user", None)
+        is_owner = bool(
+            user
+            and user.is_authenticated
+            and instance.owner_id == user.id
+        )
+        # Exact coordinates are operational data: only the owner and
+        # administrators see them. Inspectors may read the farm but still get
+        # the redacted representation.
+        if not (is_owner or is_admin(user)):
+            data["latitude"] = None
+            data["longitude"] = None
+        return data
 
 
 class FarmSummarySerializer(serializers.ModelSerializer):

@@ -115,7 +115,15 @@ def get_adapter() -> FabricAdapter:
     within it) with a real Fabric Gateway SDK client once the network is
     available. Until then the adapter runs in a strictly local, logged mode.
     """
-    mode = (os.environ.get("FABRIC_MODE", "disabled") or "disabled").strip().lower()
+    # Read at call time so Django settings (and override_settings in tests)
+    # decide the mode, not the environment captured at import time.
+    from django.conf import settings
+
+    mode = (
+        getattr(settings, "FABRIC_MODE", None)
+        or os.environ.get("FABRIC_MODE", "disabled")
+        or "disabled"
+    ).strip().lower()
 
     if mode == "disabled":
         return DisabledFabricAdapter()

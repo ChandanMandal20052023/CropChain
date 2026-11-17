@@ -1,15 +1,11 @@
-"""Persisted Fabric transaction and batch history models.
+"""Persisted Fabric transaction state for CropChain.
 
-These models give the Django side a durable, queryable record of what was
-anchored to the Hyperledger Fabric ledger, so the REST API and public
-portal can report genuine COMMITTED/PENDING/FAILED state instead of
-fabricating a confirmation.
+The model separates "we asked the network" from "the ledger committed": a
+transaction is never CONFIRMED unless a commit was observed.
 """
 
 from django.db import models
 from django.utils import timezone
-
-from apps.accounts.models import User
 
 
 class FabricTransaction(models.Model):
@@ -17,8 +13,11 @@ class FabricTransaction(models.Model):
 
     class TransactionStatus(models.TextChoices):
         PENDING = "PENDING", "Pending"
-        CONFIRMED = "CONFIRMED", "Confirmed"
+        SUBMITTED = "SUBMITTED", "Submitted"
+        COMMITTED = "COMMITTED", "Committed"
         FAILED = "FAILED", "Failed"
+        INVALID = "INVALID", "Invalid"
+        UNKNOWN = "UNKNOWN", "Unknown"
 
     class Outcome(models.TextChoices):
         SUBMITTED = "SUBMITTED", "Submitted"
@@ -41,7 +40,15 @@ class FabricTransaction(models.Model):
     blockchain_app = models.CharField(max_length=100, blank=True)
     function = models.CharField(max_length=100, blank=True)
     payload_hash = models.CharField(max_length=64, blank=True)
-    tx_id = models.CharField(max_length=128, unique=True, db_index=True)
+    # A transaction id only exists after the network accepts the submission.
+    tx_id = models.CharField(
+        max_length=128, unique=True, null=True, blank=True, db_index=True
+    )
+    # Stable client-side key so retries reuse the same intent instead of
+    # creating a second row (and a second blank/duplicate tx id).
+    idempotency_key = models.CharField(
+        max_length=128, unique=True, null=True, blank=True, db_index=True
+    )
     status = models.CharField(
         max_length=20,
         choices=TransactionStatus.choices,
@@ -72,27 +79,40 @@ class FabricTransaction(models.Model):
         indexes = [
             models.Index(fields=["status"]),
             models.Index(fields=["batch", "-confirmed_at"]),
-            models.Index(fields=["tx_id"]),
         ]
 
     def __str__(self):
-        return f"{self.tx_id} ({self.get_status_display()})"
+        return f"{self.tx_id or self.idempotency_key} ({self.get_status_display()})"
 
-    def mark_pending(self):
-        self.status = self.TransactionStatus.PENDING
-        self.retry_count += 1
-        self.save(update_fields=["status", "retry_count"])
+    def mark_submitted(self, tx_id):
+        self.tx_id = tx_id
+        self.status = self.TransactionStatus.SUBMITTED
+        self.outcome = self.Outcome.SUBMITTED
+        self.submitted_at = timezone.now()
+        self.error_message = ""
+        self.save(
+            update_fields=[
+                "tx_id",
+                "status",
+                "outcome",
+                "submitted_at",
+                "error_message",
+                "updated_at",
+            ]
+        )
 
-    def mark_confirmed(self, tx_id=None):
-        self.status = self.TransactionStatus.CONFIRMED
-        self.tx_id = tx_id or self.tx_id
+    def mark_confirmed(self, tx_id=None, outcome=None):
+        self.status = self.TransactionStatus.COMMITTED
+        if tx_id:
+            self.tx_id = tx_id
+        self.outcome = outcome or self.Outcome.COMMITTED
         self.confirmed_at = timezone.now()
         self.save(
             update_fields=[
                 "status",
                 "tx_id",
+                "outcome",
                 "confirmed_at",
-                "retry_count",
                 "updated_at",
             ]
         )
@@ -101,11 +121,14 @@ class FabricTransaction(models.Model):
         self.status = self.TransactionStatus.FAILED
         self.error_message = message
         self.last_error_at = timezone.now()
+        self.failed_at = timezone.now()
+        self.retry_count += 1
         self.save(
             update_fields=[
                 "status",
                 "error_message",
                 "last_error_at",
+                "failed_at",
                 "retry_count",
                 "updated_at",
             ]

@@ -7,6 +7,7 @@ from rest_framework import generics, status
 from rest_framework.permissions import SAFE_METHODS, IsAuthenticated
 from rest_framework.response import Response
 
+from apps.access import visible_farms
 from apps.accounts.permissions import IsVerified, role_required
 
 from .models import Farm
@@ -45,7 +46,8 @@ class FarmListCreateView(generics.ListCreateAPIView):
 
     def get_queryset(self):
         queryset = (
-            Farm.objects.select_related("owner")
+            visible_farms(self.request.user)
+            .select_related("owner")
             .annotate(batches_count=Count("batches"))
         )
         params = self.request.query_params
@@ -111,9 +113,15 @@ class FarmDetailView(generics.RetrieveUpdateDestroyAPIView):
         return FarmSerializer
 
     def get_queryset(self):
-        return (
-            Farm.objects.select_related("owner")
-            .annotate(batches_count=Count("batches"))
+        # Reads are limited to farms the user may see; writes keep the full
+        # queryset so the object permission answers 403 (not 404) for a farm
+        # the user can see exists but may not modify.
+        if self.request.method in SAFE_METHODS:
+            queryset = visible_farms(self.request.user)
+        else:
+            queryset = Farm.objects.all()
+        return queryset.select_related("owner").annotate(
+            batches_count=Count("batches")
         )
 
     def update(self, request, *args, **kwargs):

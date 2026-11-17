@@ -9,6 +9,12 @@ from apps.accounts.models import User
 class Certificate(models.Model):
     """A quality certificate attached to a batch."""
 
+    class Status(models.TextChoices):
+        PENDING = "pending", "Pending"
+        VERIFIED = "verified", "Verified"
+        FAILED = "failed", "Hash mismatch"
+        REJECTED = "rejected", "Rejected"
+
     class CertificateType(models.TextChoices):
         CERTIFICATE_OF_ORIGIN = "certificate_of_origin", "Certificate of Origin"
         CYTOLOGICAL_AND_BOTANICAL = "cytological_and_botanical", (
@@ -41,6 +47,8 @@ class Certificate(models.Model):
         help_text="Relative storage path for the uploaded certificate file.",
     )
     original_name = models.CharField(max_length=255, blank=True)
+    content_type = models.CharField(max_length=100, blank=True)
+    size_bytes = models.PositiveIntegerField(default=0)
     sha256 = models.CharField(
         max_length=64,
         blank=True,
@@ -48,13 +56,8 @@ class Certificate(models.Model):
     )
     status = models.CharField(
         max_length=20,
-        choices=[
-            ("pending", "Pending"),
-            ("verified", "Verified"),
-            ("failed", "Hash mismatch"),
-            ("rejected", "Rejected"),
-        ],
-        default="pending",
+        choices=Status.choices,
+        default=Status.PENDING,
         db_index=True,
     )
     metadata = models.JSONField(default=dict, blank=True)
