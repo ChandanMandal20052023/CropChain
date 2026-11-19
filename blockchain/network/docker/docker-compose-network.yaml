@@ -4,8 +4,32 @@ version: '3.8'
 networks:
   agrovaani_net:
     name: agrovaani_net
+    external: true
 
 services:
+  fabric-gateway:
+    build:
+      context: ../../gateway
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    environment:
+      FABRIC_PEER_ENDPOINT: peer0.farmer.agrovaani.com:7051
+      FABRIC_TLS_CERT_PATH: /crypto/peerOrganizations/farmer.agrovaani.com/peers/peer0.farmer.agrovaani.com/tls/ca.crt
+      FABRIC_TLS_SERVER_NAME: peer0.farmer.agrovaani.com
+      FABRIC_CERT_PATH: /crypto/peerOrganizations/farmer.agrovaani.com/users/User1@farmer.agrovaani.com/msp/signcerts/cert.pem
+      FABRIC_KEY_PATH: /crypto/peerOrganizations/farmer.agrovaani.com/users/User1@farmer.agrovaani.com/msp/keystore
+      FABRIC_MSP_ID: AgroVaaniFarmerMSP
+      FABRIC_CHANNEL_NAME: ${FABRIC_CHANNEL_NAME:-agrovaani-channel}
+      FABRIC_GATEWAY_TOKEN: ${FABRIC_GATEWAY_TOKEN:-local-fabric-gateway-token}
+      FABRIC_TX_STORE_PATH: /data/transactions.json
+    volumes:
+      - ../crypto-config:/crypto:ro
+      - fabric_gateway_data:/data
+    depends_on:
+      - peer0.farmer.agrovaani.com
+    networks:
+      - agrovaani_net
+
   orderer.agrovaani.com:
     image: hyperledger/fabric-orderer:3.1.5
     environment:
@@ -296,3 +320,6 @@ services:
     container_name: peer0.consumer.agrovaani.com
     networks:
       - agrovaani_net
+
+volumes:
+  fabric_gateway_data:

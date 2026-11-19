@@ -40,23 +40,43 @@ func createLineageEdge(ctx contractapi.TransactionContextInterface, fromBatchID,
 	inKey := fmt.Sprintf("IN_EDGES_%s", toBatchID)
 	var inEdges []LineageEdge
 	inData, err := ctx.GetStub().GetState(inKey)
-	if err == nil && len(inData) > 0 {
-		_ = json.Unmarshal(inData, &inEdges)
+	if err != nil {
+		return nil, fmt.Errorf("failed to read incoming lineage index %s: %w", inKey, err)
+	}
+	if len(inData) > 0 {
+		if err := json.Unmarshal(inData, &inEdges); err != nil {
+			return nil, fmt.Errorf("failed to decode incoming lineage index %s: %w", inKey, err)
+		}
 	}
 	inEdges = append(inEdges, *edge)
-	inData, _ = json.Marshal(inEdges)
-	_ = ctx.GetStub().PutState(inKey, inData)
+	inData, err = json.Marshal(inEdges)
+	if err != nil {
+		return nil, fmt.Errorf("failed to encode incoming lineage index %s: %w", inKey, err)
+	}
+	if err := ctx.GetStub().PutState(inKey, inData); err != nil {
+		return nil, fmt.Errorf("failed to update incoming lineage index %s: %w", inKey, err)
+	}
 
 	// Update outgoing edges index for fromBatchID
 	outKey := fmt.Sprintf("OUT_EDGES_%s", fromBatchID)
 	var outEdges []LineageEdge
 	outData, err := ctx.GetStub().GetState(outKey)
-	if err == nil && len(outData) > 0 {
-		_ = json.Unmarshal(outData, &outEdges)
+	if err != nil {
+		return nil, fmt.Errorf("failed to read outgoing lineage index %s: %w", outKey, err)
+	}
+	if len(outData) > 0 {
+		if err := json.Unmarshal(outData, &outEdges); err != nil {
+			return nil, fmt.Errorf("failed to decode outgoing lineage index %s: %w", outKey, err)
+		}
 	}
 	outEdges = append(outEdges, *edge)
-	outData, _ = json.Marshal(outEdges)
-	_ = ctx.GetStub().PutState(outKey, outData)
+	outData, err = json.Marshal(outEdges)
+	if err != nil {
+		return nil, fmt.Errorf("failed to encode outgoing lineage index %s: %w", outKey, err)
+	}
+	if err := ctx.GetStub().PutState(outKey, outData); err != nil {
+		return nil, fmt.Errorf("failed to update outgoing lineage index %s: %w", outKey, err)
+	}
 
 	return edge, nil
 }
@@ -106,21 +126,23 @@ func getBatchLineage(ctx contractapi.TransactionContextInterface, rootBatchID st
 
 		currBatch, err := getBatch(ctx, currID)
 		if err != nil {
-			continue
+			return nil, fmt.Errorf("failed to load batch %s during lineage traversal: %w", currID, err)
 		}
 		allBatches = append(allBatches, currBatch)
 
 		// Collect events for current batch
 		events, err := getBatchEvents(ctx, currID)
-		if err == nil {
-			allEvents = append(allEvents, events...)
+		if err != nil {
+			return nil, fmt.Errorf("failed to load events for batch %s: %w", currID, err)
 		}
+		allEvents = append(allEvents, events...)
 
 		// Collect certificates bound to current batch
 		certs, err := getCertificatesForBatch(ctx, currID)
-		if err == nil {
-			allCertificates = append(allCertificates, certs...)
+		if err != nil {
+			return nil, fmt.Errorf("failed to load certificates for batch %s: %w", currID, err)
 		}
+		allCertificates = append(allCertificates, certs...)
 
 		// Traverse parents via ParentBatchIDs & incoming edges
 		for _, parentID := range currBatch.ParentBatchIDs {
@@ -130,12 +152,13 @@ func getBatchLineage(ctx contractapi.TransactionContextInterface, rootBatchID st
 		}
 
 		inEdges, err := getIncomingEdges(ctx, currID)
-		if err == nil {
-			for _, edge := range inEdges {
-				allEdges = append(allEdges, edge)
-				if !visitedBatches[edge.FromBatchID] {
-					queue = append(queue, edge.FromBatchID)
-				}
+		if err != nil {
+			return nil, fmt.Errorf("failed to load incoming edges for batch %s: %w", currID, err)
+		}
+		for _, edge := range inEdges {
+			allEdges = append(allEdges, edge)
+			if !visitedBatches[edge.FromBatchID] {
+				queue = append(queue, edge.FromBatchID)
 			}
 		}
 	}

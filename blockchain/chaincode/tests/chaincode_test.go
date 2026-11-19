@@ -62,14 +62,16 @@ func (m *MockChaincodeStub) GetQueryResult(query string) (shim.StateQueryIterato
 	return &MockIterator{closed: false}, nil
 }
 
-func (m *MockChaincodeStub) GetCreator() ([]byte, error)                             { return []byte("mock_creator"), nil }
-func (m *MockChaincodeStub) GetArgs() [][]byte                                        { return nil }
-func (m *MockChaincodeStub) GetStringArgs() []string                                  { return nil }
-func (m *MockChaincodeStub) GetFunctionAndParameters() (string, []string)             { return "", nil }
-func (m *MockChaincodeStub) GetArgsSlice() ([]byte, error)                           { return nil, nil }
-func (m *MockChaincodeStub) GetTxID() string                                          { return "mock_tx_id_12345" }
-func (m *MockChaincodeStub) GetChannelID() string                                     { return "agrovaani-channel" }
-func (m *MockChaincodeStub) InvokeChaincode(string, [][]byte, string) *peer.Response  { return &peer.Response{} }
+func (m *MockChaincodeStub) GetCreator() ([]byte, error)                  { return []byte("mock_creator"), nil }
+func (m *MockChaincodeStub) GetArgs() [][]byte                            { return nil }
+func (m *MockChaincodeStub) GetStringArgs() []string                      { return nil }
+func (m *MockChaincodeStub) GetFunctionAndParameters() (string, []string) { return "", nil }
+func (m *MockChaincodeStub) GetArgsSlice() ([]byte, error)                { return nil, nil }
+func (m *MockChaincodeStub) GetTxID() string                              { return "mock_tx_id_12345" }
+func (m *MockChaincodeStub) GetChannelID() string                         { return "agrovaani-channel" }
+func (m *MockChaincodeStub) InvokeChaincode(string, [][]byte, string) *peer.Response {
+	return &peer.Response{}
+}
 func (m *MockChaincodeStub) GetStateByRange(string, string) (shim.StateQueryIteratorInterface, error) {
 	return &MockIterator{}, nil
 }
@@ -90,11 +92,11 @@ func (m *MockChaincodeStub) GetQueryResultWithPagination(string, int32, string) 
 func (m *MockChaincodeStub) GetHistoryForKey(string) (shim.HistoryQueryIteratorInterface, error) {
 	return nil, nil
 }
-func (m *MockChaincodeStub) GetPrivateData(string, string) ([]byte, error)            { return nil, nil }
-func (m *MockChaincodeStub) GetPrivateDataHash(string, string) ([]byte, error)        { return nil, nil }
-func (m *MockChaincodeStub) PutPrivateData(string, string, []byte) error              { return nil }
-func (m *MockChaincodeStub) DelPrivateData(string, string) error                      { return nil }
-func (m *MockChaincodeStub) PurgePrivateData(string, string) error                    { return nil }
+func (m *MockChaincodeStub) GetPrivateData(string, string) ([]byte, error)     { return nil, nil }
+func (m *MockChaincodeStub) GetPrivateDataHash(string, string) ([]byte, error) { return nil, nil }
+func (m *MockChaincodeStub) PutPrivateData(string, string, []byte) error       { return nil }
+func (m *MockChaincodeStub) DelPrivateData(string, string) error               { return nil }
+func (m *MockChaincodeStub) PurgePrivateData(string, string) error             { return nil }
 func (m *MockChaincodeStub) SetPrivateDataValidationParameter(string, string, []byte) error {
 	return nil
 }
@@ -125,9 +127,9 @@ type MockIterator struct {
 	closed bool
 }
 
-func (it *MockIterator) HasNext() bool                                  { return false }
-func (it *MockIterator) Next() (*queryresult.KV, error)                 { return nil, nil }
-func (it *MockIterator) Close() error                                   { it.closed = true; return nil }
+func (it *MockIterator) HasNext() bool                  { return false }
+func (it *MockIterator) Next() (*queryresult.KV, error) { return nil, nil }
+func (it *MockIterator) Close() error                   { it.closed = true; return nil }
 
 type MockClientIdentity struct {
 	mspID      string
@@ -136,8 +138,8 @@ type MockClientIdentity struct {
 	commonName string
 }
 
-func (ci *MockClientIdentity) GetID() (string, error)                   { return ci.actorID, nil }
-func (ci *MockClientIdentity) GetMSPID() (string, error)                { return ci.mspID, nil }
+func (ci *MockClientIdentity) GetID() (string, error)    { return ci.actorID, nil }
+func (ci *MockClientIdentity) GetMSPID() (string, error) { return ci.mspID, nil }
 func (ci *MockClientIdentity) GetAttributeValue(attrName string) (string, bool, error) {
 	switch attrName {
 	case "role":
@@ -317,28 +319,34 @@ func TestQuantityConservationEnforcementInProcessing(t *testing.T) {
 
 	// Seed 3 input batches in stub
 	batchA := &chaincode.Batch{
-		BatchID:   "WH-2026-000001",
-		BatchType: "WH",
-		CropType:  "Wheat Flour",
-		Quantity:  300.0,
-		Unit:      "kg",
-		Status:    chaincode.StatusInWarehouse,
+		BatchID:         "WH-2026-000001",
+		BatchType:       "WH",
+		CropType:        "Wheat Flour",
+		Quantity:        300.0,
+		Unit:            "kg",
+		Status:          chaincode.StatusInWarehouse,
+		CurrentOwner:    "MFG-FACTORY-01",
+		CurrentOwnerMSP: chaincode.ManufacturerMSP,
 	}
 	batchB := &chaincode.Batch{
-		BatchID:   "WH-2026-000002",
-		BatchType: "WH",
-		CropType:  "Sugar",
-		Quantity:  150.0,
-		Unit:      "kg",
-		Status:    chaincode.StatusInWarehouse,
+		BatchID:         "WH-2026-000002",
+		BatchType:       "WH",
+		CropType:        "Sugar",
+		Quantity:        150.0,
+		Unit:            "kg",
+		Status:          chaincode.StatusInWarehouse,
+		CurrentOwner:    "MFG-FACTORY-01",
+		CurrentOwnerMSP: chaincode.ManufacturerMSP,
 	}
 	batchC := &chaincode.Batch{
-		BatchID:   "WH-2026-000003",
-		BatchType: "WH",
-		CropType:  "Milk Powder",
-		Quantity:  50.0,
-		Unit:      "kg",
-		Status:    chaincode.StatusInWarehouse,
+		BatchID:         "WH-2026-000003",
+		BatchType:       "WH",
+		CropType:        "Milk Powder",
+		Quantity:        50.0,
+		Unit:            "kg",
+		Status:          chaincode.StatusInWarehouse,
+		CurrentOwner:    "MFG-FACTORY-01",
+		CurrentOwnerMSP: chaincode.ManufacturerMSP,
 	}
 	_ = stub.PutState("BATCH_WH-2026-000001", mustMarshal(batchA))
 	_ = stub.PutState("BATCH_WH-2026-000002", mustMarshal(batchB))
@@ -429,17 +437,18 @@ func TestCertificateDeterministicHashing(t *testing.T) {
 	contract := new(chaincode.AgroVaaniContract)
 
 	batch := &chaincode.Batch{
-		BatchID:        "MFG-2026-000001",
-		BatchType:      "MFG",
-		CropType:       "Biscuits",
-		Quantity:       480.0,
-		Unit:           "kg",
-		Stage:          chaincode.StageManufacturing,
-		Status:         chaincode.StatusManufactured,
-		CurrentOwner:   "MFG-FACTORY-01",
-		ParentBatchIDs: []string{"WH-2026-000001"},
-		ChildBatchIDs:  []string{},
-		CreatedAt:      "2026-08-23T12:00:00Z",
+		BatchID:         "MFG-2026-000001",
+		BatchType:       "MFG",
+		CropType:        "Biscuits",
+		Quantity:        480.0,
+		Unit:            "kg",
+		Stage:           chaincode.StageManufacturing,
+		Status:          chaincode.StatusManufactured,
+		CurrentOwner:    "MFG-FACTORY-01",
+		CurrentOwnerMSP: chaincode.ManufacturerMSP,
+		ParentBatchIDs:  []string{"WH-2026-000001"},
+		ChildBatchIDs:   []string{},
+		CreatedAt:       "2026-08-23T12:00:00Z",
 	}
 	_ = stub.PutState("BATCH_MFG-2026-000001", mustMarshal(batch))
 

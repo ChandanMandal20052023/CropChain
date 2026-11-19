@@ -6,6 +6,29 @@ import (
 	"github.com/hyperledger/fabric-contract-api-go/v2/contractapi"
 )
 
+// roleMSP is the trust boundary between certificate attributes and consortium
+// membership. A role attribute is not sufficient on its own: the enrollment
+// certificate must belong to the MSP assigned to that role.
+var roleMSP = map[string]string{
+	RoleFarmer:           FarmerMSP,
+	RoleCollectionCenter: CollectionCenterMSP,
+	RoleTransporter:      TransporterMSP,
+	RoleWarehouse:        WarehouseMSP,
+	RoleManufacturer:     ManufacturerMSP,
+	RoleInspector:        InspectorMSP,
+	RoleRetailer:         RetailerMSP,
+	RoleConsumer:         ConsumerMSP,
+}
+
+func mspRole(mspID string) (string, bool) {
+	for role, expectedMSP := range roleMSP {
+		if expectedMSP == mspID {
+			return role, true
+		}
+	}
+	return "", false
+}
+
 // getCallerIdentity extracts authoritative identity and certificate attributes from the Fabric transaction context.
 func getCallerIdentity(ctx contractapi.TransactionContextInterface) (*CallerIdentity, error) {
 	clientIdentity := ctx.GetClientIdentity()
@@ -18,18 +41,26 @@ func getCallerIdentity(ctx contractapi.TransactionContextInterface) (*CallerIden
 		return nil, fmt.Errorf("failed to extract caller MSP ID: %w", err)
 	}
 
-	actorID, found, _ := clientIdentity.GetAttributeValue("actorId")
+	actorID, found, err := clientIdentity.GetAttributeValue("actorId")
+	if err != nil {
+		return nil, fmt.Errorf("failed to extract caller actor ID: %w", err)
+	}
 	if !found || actorID == "" {
 		// Fallback to enrollment ID / X.509 Subject CN if attribute is not explicitly injected
 		id, err := clientIdentity.GetID()
-		if err == nil {
-			actorID = id
-		} else {
-			actorID = "unknown_actor"
+		if err != nil {
+			return nil, fmt.Errorf("failed to determine caller actor ID: %w", err)
 		}
+		if id == "" {
+			return nil, fmt.Errorf("caller actor ID is empty")
+		}
+		actorID = id
 	}
 
-	role, found, _ := clientIdentity.GetAttributeValue("role")
+	role, found, err := clientIdentity.GetAttributeValue("role")
+	if err != nil {
+		return nil, fmt.Errorf("failed to extract caller role: %w", err)
+	}
 	if !found || role == "" {
 		// Map default role based on MSP if explicit attribute is absent
 		switch mspID {
@@ -52,6 +83,9 @@ func getCallerIdentity(ctx contractapi.TransactionContextInterface) (*CallerIden
 		default:
 			role = "unspecified"
 		}
+	}
+	if expectedMSP, knownRole := roleMSP[role]; !knownRole || expectedMSP != mspID {
+		return nil, fmt.Errorf("caller role '%s' is not valid for MSP '%s'", role, mspID)
 	}
 
 	cert, err := clientIdentity.GetX509Certificate()
@@ -110,9 +144,19 @@ func requireActor(caller *CallerIdentity, expectedActorID string) error {
 
 // requireBatchOwnership validates that the caller is currently entitled to act on the batch.
 func requireBatchOwnership(batch *Batch, caller *CallerIdentity) error {
-	if batch.CurrentOwner != "" && batch.CurrentOwner != caller.ActorID && batch.CurrentOwner != caller.MSP {
+	if batch == nil {
+		return fmt.Errorf("batch is required for custody authorization")
+	}
+	if caller == nil {
+		return fmt.Errorf("caller identity is required for custody authorization")
+	}
+	if batch.CurrentOwner == "" || batch.CurrentOwner != caller.ActorID {
 		return fmt.Errorf("caller '%s' (MSP: %s) is not the current owner of batch %s (current owner: %s)",
 			caller.ActorID, caller.MSP, batch.BatchID, batch.CurrentOwner)
+	}
+	if batch.CurrentOwnerMSP != "" && batch.CurrentOwnerMSP != caller.MSP {
+		return fmt.Errorf("caller MSP '%s' does not match current owner MSP '%s' for batch %s",
+			caller.MSP, batch.CurrentOwnerMSP, batch.BatchID)
 	}
 	return nil
 }

@@ -33,7 +33,9 @@ func (c *AgroVaaniContract) CreateBatch(ctx contractapi.TransactionContextInterf
 		return nil, err
 	} else if ok {
 		var existing Batch
-		_ = json.Unmarshal([]byte(cached), &existing)
+		if err := json.Unmarshal([]byte(cached), &existing); err != nil {
+			return nil, fmt.Errorf("corrupted cached idempotency result: %w", err)
+		}
 		return &existing, nil
 	}
 
@@ -43,10 +45,21 @@ func (c *AgroVaaniContract) CreateBatch(ctx contractapi.TransactionContextInterf
 	if input.CropType == "" {
 		return nil, fmt.Errorf("cropType cannot be empty")
 	}
-// batch id generation code 
-	batchID, err := generateBatchID(ctx, PrefixRAW)
-	if err != nil {
-		return nil, fmt.Errorf("failed to generate raw batch ID: %w", err)
+	// batch id generation code
+	batchID := input.BatchID
+	if batchID == "" {
+		batchID, err = generateBatchID(ctx, PrefixRAW)
+		if err != nil {
+			return nil, fmt.Errorf("failed to generate raw batch ID: %w", err)
+		}
+	} else {
+		data, err := ctx.GetStub().GetState(fmt.Sprintf("BATCH_%s", batchID))
+		if err != nil {
+			return nil, fmt.Errorf("failed to check batch ID %s: %w", batchID, err)
+		}
+		if len(data) > 0 {
+			return nil, fmt.Errorf("batch %s already exists", batchID)
+		}
 	}
 
 	txTime, err := getTxTimestamp(ctx)
@@ -54,26 +67,26 @@ func (c *AgroVaaniContract) CreateBatch(ctx contractapi.TransactionContextInterf
 		return nil, err
 	}
 
-	farmerID := input.FarmerID
-	if farmerID == "" {
-		farmerID = caller.ActorID
-	}
+	// The creator's certificate identity is authoritative. Never let a client
+	// nominate another actor as the owner of a newly created batch.
+	farmerID := caller.ActorID
 
 	batch := &Batch{
-		BatchID:        batchID,
-		BatchType:      PrefixRAW,
-		CropType:       input.CropType,
-		Quantity:       input.Quantity,
-		Unit:           input.Unit,
-		Stage:          StageFarm,
-		Status:         StatusPending,
-		CurrentOwner:   farmerID,
-		ParentBatchIDs: []string{},
-		ChildBatchIDs:  []string{},
-		ProcessingLoss: 0,
-		Events:         []string{},
-		CreatedAt:      txTime,
-		UpdatedAt:      txTime,
+		BatchID:         batchID,
+		BatchType:       PrefixRAW,
+		CropType:        input.CropType,
+		Quantity:        input.Quantity,
+		Unit:            input.Unit,
+		Stage:           StageFarm,
+		Status:          StatusPending,
+		CurrentOwner:    farmerID,
+		CurrentOwnerMSP: caller.MSP,
+		ParentBatchIDs:  []string{},
+		ChildBatchIDs:   []string{},
+		ProcessingLoss:  0,
+		Events:          []string{},
+		CreatedAt:       txTime,
+		UpdatedAt:       txTime,
 	}
 
 	eventDataBytes, _ := json.Marshal(map[string]interface{}{
@@ -93,7 +106,9 @@ func (c *AgroVaaniContract) CreateBatch(ctx contractapi.TransactionContextInterf
 		return nil, err
 	}
 
-	_ = storeIdempotencyResult(ctx, input.TxKey, batch)
+	if err := storeIdempotencyResult(ctx, input.TxKey, batch); err != nil {
+		return nil, fmt.Errorf("failed to store create-batch idempotency result: %w", err)
+	}
 	return batch, nil
 }
 
@@ -117,7 +132,9 @@ func (c *AgroVaaniContract) VerifyBatch(ctx contractapi.TransactionContextInterf
 		return nil, err
 	} else if ok {
 		var existing Batch
-		_ = json.Unmarshal([]byte(cached), &existing)
+		if err := json.Unmarshal([]byte(cached), &existing); err != nil {
+			return nil, fmt.Errorf("corrupted cached idempotency result: %w", err)
+		}
 		return &existing, nil
 	}
 
@@ -130,7 +147,10 @@ func (c *AgroVaaniContract) VerifyBatch(ctx contractapi.TransactionContextInterf
 		return nil, err
 	}
 
-	txTime, _ := getTxTimestamp(ctx)
+	txTime, err := getTxTimestamp(ctx)
+	if err != nil {
+		return nil, err
+	}
 	batch.Status = StatusQualityChecked
 	batch.UpdatedAt = txTime
 
@@ -151,7 +171,9 @@ func (c *AgroVaaniContract) VerifyBatch(ctx contractapi.TransactionContextInterf
 		return nil, err
 	}
 
-	_ = storeIdempotencyResult(ctx, input.TxKey, batch)
+	if err := storeIdempotencyResult(ctx, input.TxKey, batch); err != nil {
+		return nil, fmt.Errorf("failed to store verify-batch idempotency result: %w", err)
+	}
 	return batch, nil
 }
 
@@ -171,7 +193,9 @@ func (c *AgroVaaniContract) AcceptBatch(ctx contractapi.TransactionContextInterf
 		return nil, err
 	} else if ok {
 		var existing Batch
-		_ = json.Unmarshal([]byte(cached), &existing)
+		if err := json.Unmarshal([]byte(cached), &existing); err != nil {
+			return nil, fmt.Errorf("corrupted cached idempotency result: %w", err)
+		}
 		return &existing, nil
 	}
 
@@ -184,10 +208,14 @@ func (c *AgroVaaniContract) AcceptBatch(ctx contractapi.TransactionContextInterf
 		return nil, err
 	}
 
-	txTime, _ := getTxTimestamp(ctx)
+	txTime, err := getTxTimestamp(ctx)
+	if err != nil {
+		return nil, err
+	}
 	batch.Status = StatusAccepted
 	batch.Stage = StageCollectionCenter
 	batch.CurrentOwner = caller.ActorID
+	batch.CurrentOwnerMSP = caller.MSP
 	batch.UpdatedAt = txTime
 
 	eventDataBytes, _ := json.Marshal(map[string]string{"notes": input.Notes})
@@ -199,7 +227,9 @@ func (c *AgroVaaniContract) AcceptBatch(ctx contractapi.TransactionContextInterf
 		return nil, err
 	}
 
-	_ = storeIdempotencyResult(ctx, input.TxKey, batch)
+	if err := storeIdempotencyResult(ctx, input.TxKey, batch); err != nil {
+		return nil, fmt.Errorf("failed to store accept-batch idempotency result: %w", err)
+	}
 	return batch, nil
 }
 
@@ -219,7 +249,9 @@ func (c *AgroVaaniContract) RejectBatch(ctx contractapi.TransactionContextInterf
 		return nil, err
 	} else if ok {
 		var existing Batch
-		_ = json.Unmarshal([]byte(cached), &existing)
+		if err := json.Unmarshal([]byte(cached), &existing); err != nil {
+			return nil, fmt.Errorf("corrupted cached idempotency result: %w", err)
+		}
 		return &existing, nil
 	}
 
@@ -232,7 +264,10 @@ func (c *AgroVaaniContract) RejectBatch(ctx contractapi.TransactionContextInterf
 		return nil, err
 	}
 
-	txTime, _ := getTxTimestamp(ctx)
+	txTime, err := getTxTimestamp(ctx)
+	if err != nil {
+		return nil, err
+	}
 	batch.Status = StatusRejected
 	batch.UpdatedAt = txTime
 
@@ -245,7 +280,9 @@ func (c *AgroVaaniContract) RejectBatch(ctx contractapi.TransactionContextInterf
 		return nil, err
 	}
 
-	_ = storeIdempotencyResult(ctx, input.TxKey, batch)
+	if err := storeIdempotencyResult(ctx, input.TxKey, batch); err != nil {
+		return nil, fmt.Errorf("failed to store reject-batch idempotency result: %w", err)
+	}
 	return batch, nil
 }
 
@@ -265,12 +302,17 @@ func (c *AgroVaaniContract) PackBatch(ctx contractapi.TransactionContextInterfac
 		return nil, err
 	} else if ok {
 		var existing Batch
-		_ = json.Unmarshal([]byte(cached), &existing)
+		if err := json.Unmarshal([]byte(cached), &existing); err != nil {
+			return nil, fmt.Errorf("corrupted cached idempotency result: %w", err)
+		}
 		return &existing, nil
 	}
 
 	parentBatch, err := getBatch(ctx, input.BatchID)
 	if err != nil {
+		return nil, err
+	}
+	if err := requireBatchOwnership(parentBatch, caller); err != nil {
 		return nil, err
 	}
 
@@ -283,7 +325,10 @@ func (c *AgroVaaniContract) PackBatch(ctx contractapi.TransactionContextInterfac
 		return nil, err
 	}
 
-	txTime, _ := getTxTimestamp(ctx)
+	txTime, err := getTxTimestamp(ctx)
+	if err != nil {
+		return nil, err
+	}
 	qty := input.Quantity
 	if qty <= 0 {
 		qty = parentBatch.Quantity
@@ -294,20 +339,21 @@ func (c *AgroVaaniContract) PackBatch(ctx contractapi.TransactionContextInterfac
 	}
 
 	childBatch := &Batch{
-		BatchID:        childBatchID,
-		BatchType:      PrefixCC,
-		CropType:       parentBatch.CropType,
-		Quantity:       qty,
-		Unit:           unit,
-		Stage:          StageCollectionCenter,
-		Status:         StatusPacked,
-		CurrentOwner:   caller.ActorID,
-		ParentBatchIDs: []string{parentBatch.BatchID},
-		ChildBatchIDs:  []string{},
-		ProcessingLoss: 0,
-		Events:         []string{},
-		CreatedAt:      txTime,
-		UpdatedAt:      txTime,
+		BatchID:         childBatchID,
+		BatchType:       PrefixCC,
+		CropType:        parentBatch.CropType,
+		Quantity:        qty,
+		Unit:            unit,
+		Stage:           StageCollectionCenter,
+		Status:          StatusPacked,
+		CurrentOwner:    caller.ActorID,
+		CurrentOwnerMSP: caller.MSP,
+		ParentBatchIDs:  []string{parentBatch.BatchID},
+		ChildBatchIDs:   []string{},
+		ProcessingLoss:  0,
+		Events:          []string{},
+		CreatedAt:       txTime,
+		UpdatedAt:       txTime,
 	}
 
 	// Update parent batch
@@ -336,7 +382,9 @@ func (c *AgroVaaniContract) PackBatch(ctx contractapi.TransactionContextInterfac
 		return nil, err
 	}
 
-	_ = storeIdempotencyResult(ctx, input.TxKey, childBatch)
+	if err := storeIdempotencyResult(ctx, input.TxKey, childBatch); err != nil {
+		return nil, fmt.Errorf("failed to store pack-batch idempotency result: %w", err)
+	}
 	return childBatch, nil
 }
 
@@ -346,7 +394,7 @@ func (c *AgroVaaniContract) PackBatch(ctx contractapi.TransactionContextInterfac
 
 // TransferBatch updates custody and records transportation details.
 func (c *AgroVaaniContract) TransferBatch(ctx contractapi.TransactionContextInterface, inputJSON string) (*Batch, error) {
-	caller, err := requireRole(ctx, RoleTransporter, RoleCollectionCenter, RoleManufacturer, RoleWarehouse)
+	caller, err := requireRole(ctx, RoleFarmer, RoleTransporter, RoleCollectionCenter, RoleManufacturer, RoleWarehouse, RoleRetailer)
 	if err != nil {
 		return nil, err
 	}
@@ -360,7 +408,9 @@ func (c *AgroVaaniContract) TransferBatch(ctx contractapi.TransactionContextInte
 		return nil, err
 	} else if ok {
 		var existing Batch
-		_ = json.Unmarshal([]byte(cached), &existing)
+		if err := json.Unmarshal([]byte(cached), &existing); err != nil {
+			return nil, fmt.Errorf("corrupted cached idempotency result: %w", err)
+		}
 		return &existing, nil
 	}
 
@@ -368,15 +418,28 @@ func (c *AgroVaaniContract) TransferBatch(ctx contractapi.TransactionContextInte
 	if err != nil {
 		return nil, err
 	}
+	if err := requireBatchOwnership(batch, caller); err != nil {
+		return nil, err
+	}
+	if input.ToActorID == "" || input.ToOrgMSP == "" {
+		return nil, fmt.Errorf("toActorId and toOrgMsp are required for a custody transfer")
+	}
+	if _, ok := mspRole(input.ToOrgMSP); !ok {
+		return nil, fmt.Errorf("unsupported destination MSP '%s'", input.ToOrgMSP)
+	}
 
 	if batch.Status == StatusConsumed || batch.Status == StatusRejected || batch.Status == StatusSold {
 		return nil, fmt.Errorf("batch %s is in terminal state '%s' and cannot be transferred", batch.BatchID, batch.Status)
 	}
 
-	txTime, _ := getTxTimestamp(ctx)
+	txTime, err := getTxTimestamp(ctx)
+	if err != nil {
+		return nil, err
+	}
 	batch.Status = StatusInTransit
 	batch.Stage = StageTransport
 	batch.CurrentOwner = input.ToActorID
+	batch.CurrentOwnerMSP = input.ToOrgMSP
 	batch.UpdatedAt = txTime
 
 	eventDataBytes, _ := json.Marshal(map[string]string{
@@ -395,7 +458,9 @@ func (c *AgroVaaniContract) TransferBatch(ctx contractapi.TransactionContextInte
 		return nil, err
 	}
 
-	_ = storeIdempotencyResult(ctx, input.TxKey, batch)
+	if err := storeIdempotencyResult(ctx, input.TxKey, batch); err != nil {
+		return nil, fmt.Errorf("failed to store transfer-batch idempotency result: %w", err)
+	}
 	return batch, nil
 }
 
@@ -419,12 +484,17 @@ func (c *AgroVaaniContract) StoreBatch(ctx contractapi.TransactionContextInterfa
 		return nil, err
 	} else if ok {
 		var existing Batch
-		_ = json.Unmarshal([]byte(cached), &existing)
+		if err := json.Unmarshal([]byte(cached), &existing); err != nil {
+			return nil, fmt.Errorf("corrupted cached idempotency result: %w", err)
+		}
 		return &existing, nil
 	}
 
 	parentBatch, err := getBatch(ctx, input.BatchID)
 	if err != nil {
+		return nil, err
+	}
+	if err := requireBatchOwnership(parentBatch, caller); err != nil {
 		return nil, err
 	}
 
@@ -437,27 +507,31 @@ func (c *AgroVaaniContract) StoreBatch(ctx contractapi.TransactionContextInterfa
 		return nil, err
 	}
 
-	txTime, _ := getTxTimestamp(ctx)
+	txTime, err := getTxTimestamp(ctx)
+	if err != nil {
+		return nil, err
+	}
 	qty := input.VerifiedWeight
 	if qty <= 0 {
 		qty = parentBatch.Quantity
 	}
 
 	childBatch := &Batch{
-		BatchID:        childBatchID,
-		BatchType:      PrefixWH,
-		CropType:       parentBatch.CropType,
-		Quantity:       qty,
-		Unit:           parentBatch.Unit,
-		Stage:          StageWarehouse,
-		Status:         StatusInWarehouse,
-		CurrentOwner:   caller.ActorID,
-		ParentBatchIDs: []string{parentBatch.BatchID},
-		ChildBatchIDs:  []string{},
-		ProcessingLoss: 0,
-		Events:         []string{},
-		CreatedAt:      txTime,
-		UpdatedAt:      txTime,
+		BatchID:         childBatchID,
+		BatchType:       PrefixWH,
+		CropType:        parentBatch.CropType,
+		Quantity:        qty,
+		Unit:            parentBatch.Unit,
+		Stage:           StageWarehouse,
+		Status:          StatusInWarehouse,
+		CurrentOwner:    caller.ActorID,
+		CurrentOwnerMSP: caller.MSP,
+		ParentBatchIDs:  []string{parentBatch.BatchID},
+		ChildBatchIDs:   []string{},
+		ProcessingLoss:  0,
+		Events:          []string{},
+		CreatedAt:       txTime,
+		UpdatedAt:       txTime,
 	}
 
 	parentBatch.Status = StatusInWarehouse
@@ -487,7 +561,9 @@ func (c *AgroVaaniContract) StoreBatch(ctx contractapi.TransactionContextInterfa
 		return nil, err
 	}
 
-	_ = storeIdempotencyResult(ctx, input.TxKey, childBatch)
+	if err := storeIdempotencyResult(ctx, input.TxKey, childBatch); err != nil {
+		return nil, fmt.Errorf("failed to store store-batch idempotency result: %w", err)
+	}
 	return childBatch, nil
 }
 
@@ -512,7 +588,9 @@ func (c *AgroVaaniContract) ProcessBatch(ctx contractapi.TransactionContextInter
 		return nil, err
 	} else if ok {
 		var existing []*Batch
-		_ = json.Unmarshal([]byte(cached), &existing)
+		if err := json.Unmarshal([]byte(cached), &existing); err != nil {
+			return nil, fmt.Errorf("corrupted cached idempotency result: %w", err)
+		}
 		return existing, nil
 	}
 
@@ -534,6 +612,9 @@ func (c *AgroVaaniContract) ProcessBatch(ctx contractapi.TransactionContextInter
 		inBatch, err := getBatch(ctx, inID)
 		if err != nil {
 			return nil, fmt.Errorf("input batch validation failed: %w", err)
+		}
+		if err := requireBatchOwnership(inBatch, caller); err != nil {
+			return nil, err
 		}
 		if inBatch.Status == StatusConsumed {
 			return nil, fmt.Errorf("input batch %s is already CONSUMED and cannot be processed again", inID)
@@ -562,7 +643,10 @@ func (c *AgroVaaniContract) ProcessBatch(ctx contractapi.TransactionContextInter
 			totalInputQuantity, totalOutputQuantity, input.ProcessingLoss, totalInputQuantity-expectedSum)
 	}
 
-	txTime, _ := getTxTimestamp(ctx)
+	txTime, err := getTxTimestamp(ctx)
+	if err != nil {
+		return nil, err
+	}
 
 	// 4. Generate Output Batches
 	var outputBatches []*Batch
@@ -580,20 +664,21 @@ func (c *AgroVaaniContract) ProcessBatch(ctx contractapi.TransactionContextInter
 		}
 
 		outBatch := &Batch{
-			BatchID:        outBatchID,
-			BatchType:      PrefixMFG,
-			CropType:       cropType,
-			Quantity:       outSpec.Quantity,
-			Unit:           outSpec.Unit,
-			Stage:          StageManufacturing,
-			Status:         StatusManufactured,
-			CurrentOwner:   caller.ActorID,
-			ParentBatchIDs: append([]string(nil), input.InputBatchIDs...),
-			ChildBatchIDs:  []string{},
-			ProcessingLoss: input.ProcessingLoss,
-			Events:         []string{},
-			CreatedAt:      txTime,
-			UpdatedAt:      txTime,
+			BatchID:         outBatchID,
+			BatchType:       PrefixMFG,
+			CropType:        cropType,
+			Quantity:        outSpec.Quantity,
+			Unit:            outSpec.Unit,
+			Stage:           StageManufacturing,
+			Status:          StatusManufactured,
+			CurrentOwner:    caller.ActorID,
+			CurrentOwnerMSP: caller.MSP,
+			ParentBatchIDs:  append([]string(nil), input.InputBatchIDs...),
+			ChildBatchIDs:   []string{},
+			ProcessingLoss:  input.ProcessingLoss,
+			Events:          []string{},
+			CreatedAt:       txTime,
+			UpdatedAt:       txTime,
 		}
 
 		outputBatches = append(outputBatches, outBatch)
@@ -607,10 +692,10 @@ func (c *AgroVaaniContract) ProcessBatch(ctx contractapi.TransactionContextInter
 		inBatch.UpdatedAt = txTime
 
 		eventData, _ := json.Marshal(map[string]interface{}{
-			"action":          "INPUT_CONSUMED",
-			"outputBatchIds":  outputBatchIDs,
-			"processingLoss":  input.ProcessingLoss,
-			"processDetails":  input.ProcessDetails,
+			"action":         "INPUT_CONSUMED",
+			"outputBatchIds": outputBatchIDs,
+			"processingLoss": input.ProcessingLoss,
+			"processDetails": input.ProcessDetails,
 		})
 		if _, err := createEvent(ctx, inBatch, EventProcessed, caller, string(eventData)); err != nil {
 			return nil, err
@@ -645,7 +730,9 @@ func (c *AgroVaaniContract) ProcessBatch(ctx contractapi.TransactionContextInter
 		}
 	}
 
-	_ = storeIdempotencyResult(ctx, input.TxKey, outputBatches)
+	if err := storeIdempotencyResult(ctx, input.TxKey, outputBatches); err != nil {
+		return nil, fmt.Errorf("failed to store process-batch idempotency result: %w", err)
+	}
 	return outputBatches, nil
 }
 
@@ -669,7 +756,9 @@ func (c *AgroVaaniContract) RecordInspection(ctx contractapi.TransactionContextI
 		return nil, err
 	} else if ok {
 		var existing BatchEvent
-		_ = json.Unmarshal([]byte(cached), &existing)
+		if err := json.Unmarshal([]byte(cached), &existing); err != nil {
+			return nil, fmt.Errorf("corrupted cached idempotency result: %w", err)
+		}
 		return &existing, nil
 	}
 
@@ -694,7 +783,9 @@ func (c *AgroVaaniContract) RecordInspection(ctx contractapi.TransactionContextI
 		return nil, err
 	}
 
-	_ = storeIdempotencyResult(ctx, input.TxKey, event)
+	if err := storeIdempotencyResult(ctx, input.TxKey, event); err != nil {
+		return nil, fmt.Errorf("failed to store inspection idempotency result: %w", err)
+	}
 	return event, nil
 }
 
@@ -714,7 +805,9 @@ func (c *AgroVaaniContract) IssueCertificate(ctx contractapi.TransactionContextI
 		return nil, err
 	} else if ok {
 		var existing Certificate
-		_ = json.Unmarshal([]byte(cached), &existing)
+		if err := json.Unmarshal([]byte(cached), &existing); err != nil {
+			return nil, fmt.Errorf("corrupted cached idempotency result: %w", err)
+		}
 		return &existing, nil
 	}
 
@@ -732,7 +825,9 @@ func (c *AgroVaaniContract) IssueCertificate(ctx contractapi.TransactionContextI
 		return nil, err
 	}
 
-	_ = storeIdempotencyResult(ctx, input.TxKey, cert)
+	if err := storeIdempotencyResult(ctx, input.TxKey, cert); err != nil {
+		return nil, fmt.Errorf("failed to store certificate idempotency result: %w", err)
+	}
 	return cert, nil
 }
 
@@ -756,12 +851,17 @@ func (c *AgroVaaniContract) RetailBatch(ctx contractapi.TransactionContextInterf
 		return nil, err
 	} else if ok {
 		var existing Batch
-		_ = json.Unmarshal([]byte(cached), &existing)
+		if err := json.Unmarshal([]byte(cached), &existing); err != nil {
+			return nil, fmt.Errorf("corrupted cached idempotency result: %w", err)
+		}
 		return &existing, nil
 	}
 
 	parentBatch, err := getBatch(ctx, input.BatchID)
 	if err != nil {
+		return nil, err
+	}
+	if err := requireBatchOwnership(parentBatch, caller); err != nil {
 		return nil, err
 	}
 
@@ -770,27 +870,31 @@ func (c *AgroVaaniContract) RetailBatch(ctx contractapi.TransactionContextInterf
 		return nil, err
 	}
 
-	txTime, _ := getTxTimestamp(ctx)
+	txTime, err := getTxTimestamp(ctx)
+	if err != nil {
+		return nil, err
+	}
 	qty := input.Quantity
 	if qty <= 0 {
 		qty = parentBatch.Quantity
 	}
 
 	childBatch := &Batch{
-		BatchID:        childBatchID,
-		BatchType:      PrefixRET,
-		CropType:       parentBatch.CropType,
-		Quantity:       qty,
-		Unit:           input.Unit,
-		Stage:          StageRetail,
-		Status:         StatusAtRetail,
-		CurrentOwner:   caller.ActorID,
-		ParentBatchIDs: []string{parentBatch.BatchID},
-		ChildBatchIDs:  []string{},
-		ProcessingLoss: 0,
-		Events:         []string{},
-		CreatedAt:      txTime,
-		UpdatedAt:      txTime,
+		BatchID:         childBatchID,
+		BatchType:       PrefixRET,
+		CropType:        parentBatch.CropType,
+		Quantity:        qty,
+		Unit:            input.Unit,
+		Stage:           StageRetail,
+		Status:          StatusAtRetail,
+		CurrentOwner:    caller.ActorID,
+		CurrentOwnerMSP: caller.MSP,
+		ParentBatchIDs:  []string{parentBatch.BatchID},
+		ChildBatchIDs:   []string{},
+		ProcessingLoss:  0,
+		Events:          []string{},
+		CreatedAt:       txTime,
+		UpdatedAt:       txTime,
 	}
 
 	parentBatch.Status = StatusAtRetail
@@ -818,7 +922,9 @@ func (c *AgroVaaniContract) RetailBatch(ctx contractapi.TransactionContextInterf
 		return nil, err
 	}
 
-	_ = storeIdempotencyResult(ctx, input.TxKey, childBatch)
+	if err := storeIdempotencyResult(ctx, input.TxKey, childBatch); err != nil {
+		return nil, fmt.Errorf("failed to store retail-batch idempotency result: %w", err)
+	}
 	return childBatch, nil
 }
 
@@ -838,7 +944,9 @@ func (c *AgroVaaniContract) RecordRetailSale(ctx contractapi.TransactionContextI
 		return nil, err
 	} else if ok {
 		var existing Batch
-		_ = json.Unmarshal([]byte(cached), &existing)
+		if err := json.Unmarshal([]byte(cached), &existing); err != nil {
+			return nil, fmt.Errorf("corrupted cached idempotency result: %w", err)
+		}
 		return &existing, nil
 	}
 
@@ -846,12 +954,18 @@ func (c *AgroVaaniContract) RecordRetailSale(ctx contractapi.TransactionContextI
 	if err != nil {
 		return nil, err
 	}
+	if err := requireBatchOwnership(batch, caller); err != nil {
+		return nil, err
+	}
 
 	if batch.Status == StatusSold || batch.Status == StatusConsumed {
 		return nil, fmt.Errorf("batch %s is already SOLD or CONSUMED", batch.BatchID)
 	}
 
-	txTime, _ := getTxTimestamp(ctx)
+	txTime, err := getTxTimestamp(ctx)
+	if err != nil {
+		return nil, err
+	}
 	batch.Status = StatusSold
 	batch.Stage = StageConsumer
 	batch.UpdatedAt = txTime
@@ -870,7 +984,9 @@ func (c *AgroVaaniContract) RecordRetailSale(ctx contractapi.TransactionContextI
 		return nil, err
 	}
 
-	_ = storeIdempotencyResult(ctx, input.TxKey, batch)
+	if err := storeIdempotencyResult(ctx, input.TxKey, batch); err != nil {
+		return nil, fmt.Errorf("failed to store retail-sale idempotency result: %w", err)
+	}
 	return batch, nil
 }
 

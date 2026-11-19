@@ -48,23 +48,24 @@ def build_batch_creation_payload(batch: Batch, tx_key: str) -> Dict[str, Any]:
     farm = batch.farm
     return {
         "txKey": tx_key,
+        "batchId": batch.batch_code,
         "cropType": batch.crop_name,
-        "quantity": str(batch.quantity),
+        "quantity": float(batch.quantity),
         "unit": batch.unit,
         "farmId": farm.farm_code,
         "farmerId": str(farm.owner_id),
         "harvestDate": batch.harvest_date.isoformat(),
-        "landInfo": {
+        "landInfo": json.dumps({
             "country": farm.country,
             "region": farm.region,
             "district": farm.district,
             "village": farm.village,
-        },
+        }, sort_keys=True),
         "certification": batch.variety or "",
-        "cropDetails": {
+        "cropDetails": json.dumps({
             "variety": batch.variety,
             "batchCode": batch.batch_code,
-        },
+        }, sort_keys=True),
     }
 
 
@@ -126,7 +127,24 @@ def submit_batch_creation(
         tx.mark_failed(message)
         raise TransactionAnchoringError(message)
 
+    reported_status = str(result.get("status", "SUBMITTED")).upper()
     tx.mark_submitted(tx_id)
+    if reported_status == FabricTransaction.TransactionStatus.COMMITTED:
+        tx.mark_confirmed(tx_id, result.get("outcome"))
+    elif reported_status == FabricTransaction.TransactionStatus.INVALID:
+        tx.status = FabricTransaction.TransactionStatus.INVALID
+        tx.error_message = result.get("error", "Fabric marked the transaction invalid.")
+        tx.failed_at = timezone.now()
+        tx.save(
+            update_fields=["status", "error_message", "failed_at", "updated_at"]
+        )
+    elif reported_status in {
+        FabricTransaction.TransactionStatus.PENDING,
+        FabricTransaction.TransactionStatus.UNKNOWN,
+    }:
+        tx.status = reported_status
+        tx.error_message = result.get("error", "") or ""
+        tx.save(update_fields=["status", "error_message", "updated_at"])
     return tx
 
 
@@ -135,6 +153,8 @@ def query_transaction(tx_id: str) -> FabricTransaction:
     tx = FabricTransaction.objects.filter(tx_id=tx_id).first()
     if tx is None:
         raise FabricTransaction.DoesNotExist(tx_id)
+    if tx.status == FabricTransaction.TransactionStatus.COMMITTED:
+        return tx
 
     result = get_adapter().query_transaction(tx_id)
 

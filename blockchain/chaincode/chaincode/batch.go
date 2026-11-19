@@ -12,8 +12,11 @@ import (
 // getTxTimestamp retrieves a deterministic RFC3339 timestamp from the transaction context.
 func getTxTimestamp(ctx contractapi.TransactionContextInterface) (string, error) {
 	txTime, err := ctx.GetStub().GetTxTimestamp()
-	if err != nil || txTime == nil {
-		return time.Now().UTC().Format(time.RFC3339), nil
+	if err != nil {
+		return "", fmt.Errorf("failed to read transaction timestamp: %w", err)
+	}
+	if txTime == nil {
+		return "", fmt.Errorf("transaction timestamp is unavailable")
 	}
 	return time.Unix(txTime.Seconds, int64(txTime.Nanos)).UTC().Format(time.RFC3339), nil
 }

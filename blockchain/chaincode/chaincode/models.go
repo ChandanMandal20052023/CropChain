@@ -2,20 +2,21 @@ package chaincode
 
 // Batch represents the primary supply chain unit in AgroVaani world state.
 type Batch struct {
-	BatchID        string   `json:"batchId"`
-	BatchType      string   `json:"batchType"`
-	CropType       string   `json:"cropType"`
-	Quantity       float64  `json:"quantity"`
-	Unit           string   `json:"unit"`
-	Stage          string   `json:"stage"`
-	Status         string   `json:"status"`
-	CurrentOwner   string   `json:"currentOwner"`
-	ParentBatchIDs []string `json:"parentBatchIds"`
-	ChildBatchIDs  []string `json:"childBatchIds"`
-	ProcessingLoss float64  `json:"processingLoss"`
-	Events         []string `json:"events"`
-	CreatedAt      string   `json:"createdAt"`
-	UpdatedAt      string   `json:"updatedAt"`
+	BatchID         string   `json:"batchId"`
+	BatchType       string   `json:"batchType"`
+	CropType        string   `json:"cropType"`
+	Quantity        float64  `json:"quantity"`
+	Unit            string   `json:"unit"`
+	Stage           string   `json:"stage"`
+	Status          string   `json:"status"`
+	CurrentOwner    string   `json:"currentOwner"`
+	CurrentOwnerMSP string   `json:"currentOwnerMsp,omitempty"`
+	ParentBatchIDs  []string `json:"parentBatchIds"`
+	ChildBatchIDs   []string `json:"childBatchIds"`
+	ProcessingLoss  float64  `json:"processingLoss"`
+	Events          []string `json:"events"`
+	CreatedAt       string   `json:"createdAt"`
+	UpdatedAt       string   `json:"updatedAt"`
 }
 
 // BatchEvent represents an immutable append-only event recording a state transition or action.
@@ -74,6 +75,7 @@ type IdempotencyRecord struct {
 
 type CreateBatchInput struct {
 	TxKey         string  `json:"txKey"`
+	BatchID       string  `json:"batchId"`
 	CropType      string  `json:"cropType"`
 	Quantity      float64 `json:"quantity"`
 	Unit          string  `json:"unit"`
@@ -187,9 +189,9 @@ type RecordRetailSaleInput struct {
 
 // LineageProvenance is the comprehensive DAG backward traversal output for consumer QR scans.
 type LineageProvenance struct {
-	TargetBatch  *Batch        `json:"targetBatch"`
-	AllBatches   []*Batch      `json:"allBatches"`
-	Edges        []LineageEdge `json:"edges"`
-	Events       []*BatchEvent `json:"events"`
+	TargetBatch  *Batch         `json:"targetBatch"`
+	AllBatches   []*Batch       `json:"allBatches"`
+	Edges        []LineageEdge  `json:"edges"`
+	Events       []*BatchEvent  `json:"events"`
 	Certificates []*Certificate `json:"certificates"`
 }

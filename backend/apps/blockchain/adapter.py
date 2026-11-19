@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import os
 import time
+import requests
 from typing import Any, Dict, List, Optional
 
 DEFAULT_GATEWAY_URL = os.environ.get(
@@ -108,6 +109,57 @@ class DisabledFabricAdapter(FabricAdapter):
         return None
 
 
+class HttpFabricAdapter(FabricAdapter):
+    """Client for the small Go service that uses Hyperledger's Gateway SDK."""
+
+    enabled = True
+
+    def __init__(self) -> None:
+        from django.conf import settings
+
+        self.base_url = getattr(settings, "FABRIC_GATEWAY_URL", "").rstrip("/")
+        self.token = getattr(settings, "FABRIC_GATEWAY_TOKEN", "")
+        self.timeout = int(getattr(settings, "FABRIC_TIMEOUT_SECONDS", 15))
+        if not self.base_url or not self.token:
+            raise FabricConnectionError(
+                "FABRIC_GATEWAY_URL and FABRIC_GATEWAY_TOKEN are required when Fabric is enabled."
+            )
+
+    def _request(self, path: str, body=None):
+        try:
+            response = requests.request(
+                "POST" if body is not None else "GET",
+                f"{self.base_url}{path}",
+                json=body,
+                headers={"Authorization": f"Bearer {self.token}"},
+                timeout=self.timeout,
+            )
+        except requests.RequestException as exc:
+            raise FabricConnectionError(f"Fabric gateway is unavailable: {exc}") from exc
+        try:
+            data = response.json()
+        except ValueError:
+            data = {"error": response.text or "Invalid response from Fabric gateway."}
+        if not response.ok:
+            message = data.get("error", f"Fabric gateway returned HTTP {response.status_code}.")
+            raise FabricAdapterError(message)
+        return data
+
+    def submit(self, chaincode: str, fcn: str, args: List[str]) -> Dict[str, Any]:
+        return self._request("/submit", {"chaincode": chaincode, "function": fcn, "args": args})
+
+    def query(self, chaincode: str, fcn: str, args: List[str]) -> Dict[str, Any]:
+        return self._request("/query", {"chaincode": chaincode, "function": fcn, "args": args})
+
+    def query_transaction(self, tx_id: str) -> Dict[str, Any]:
+        from urllib.parse import quote
+
+        return self._request(f"/transactions/{quote(tx_id, safe='')}")
+
+    def close(self) -> None:
+        return None
+
+
 def get_adapter() -> FabricAdapter:
     """Return the configured adapter implementation.
 
@@ -127,11 +179,6 @@ def get_adapter() -> FabricAdapter:
 
     if mode == "disabled":
         return DisabledFabricAdapter()
-
-    # Production path. A real implementation must be installed here once the
-    # network, gateway URL, and credentials exist. No credentials are loaded
-    # from source code; every secret comes from the environment.
-    raise FabricModeDisabledError(
-        "No Fabric adapter implementation is installed. Configure FABRIC_MODE=enabled "
-        "and provide a real FabricGateway implementation before anchoring data."
-    )
+    if mode == "enabled":
+        return HttpFabricAdapter()
+    raise FabricModeDisabledError(f"Unsupported FABRIC_MODE: {mode}")

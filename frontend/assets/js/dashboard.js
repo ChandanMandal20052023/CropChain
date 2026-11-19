@@ -154,9 +154,21 @@ if (batchForm) {
       });
 
       const newCode = result.batch_code || 'newly created batch';
+      let ledgerMessage = 'Ledger anchoring is pending.';
+      try {
+        const anchor = await api('/transactions/', {
+          method: 'POST',
+          body: { batch_code: result.batch_code }
+        });
+        ledgerMessage = anchor.status === 'COMMITTED'
+          ? `Confirmed on Fabric (${anchor.tx_id}).`
+          : `Submitted to Fabric (${anchor.tx_id}); awaiting commit.`;
+      } catch (anchorError) {
+        ledgerMessage = `Saved in CropChain, but Fabric anchoring failed: ${anchorError.message}`;
+      }
       msgBox.innerHTML = `
         <div style="background: var(--mint); color: var(--green); padding: 12px 16px; border-radius: 10px; font-weight: 500;">
-          ✓ Successfully registered <b>${esc(newCode)}</b>. Status is Draft.
+          ✓ Successfully registered <b>${esc(newCode)}</b>. Status is Draft. ${esc(ledgerMessage)}
         </div>
       `;
       batchForm.reset();

@@ -3,7 +3,6 @@ package chaincode
 import (
 	"encoding/json"
 	"fmt"
-	"time"
 
 	"github.com/hyperledger/fabric-contract-api-go/v2/contractapi"
 )
@@ -27,7 +26,10 @@ func checkIdempotency(ctx contractapi.TransactionContextInterface, txKey string)
 
 	var record IdempotencyRecord
 	if err := json.Unmarshal(data, &record); err != nil {
-		return string(data), true, nil
+		return "", false, fmt.Errorf("corrupted idempotency record %s: %w", key, err)
+	}
+	if record.TxKey != txKey || record.Result == "" {
+		return "", false, fmt.Errorf("invalid idempotency record %s", key)
 	}
 
 	return record.Result, true, nil
@@ -53,10 +55,14 @@ func storeIdempotencyResult(ctx contractapi.TransactionContextInterface, txKey s
 		resultStr = string(bytes)
 	}
 
+	timestamp, err := getTxTimestamp(ctx)
+	if err != nil {
+		return fmt.Errorf("failed to timestamp idempotency record: %w", err)
+	}
 	record := IdempotencyRecord{
 		TxKey:     txKey,
 		Result:    resultStr,
-		Timestamp: time.Now().UTC().Format(time.RFC3339),
+		Timestamp: timestamp,
 	}
 
 	data, err := json.Marshal(record)

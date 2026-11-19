@@ -25,7 +25,7 @@ func calculateBatchStateHash(batch *Batch) string {
 	sort.Strings(children)
 
 	canonicalRepresentation := fmt.Sprintf(
-		"batchId:%s|type:%s|crop:%s|qty:%.4f|unit:%s|stage:%s|status:%s|owner:%s|parents:%s|children:%s|loss:%.4f|created:%s",
+		"batchId:%s|type:%s|crop:%s|qty:%.4f|unit:%s|stage:%s|status:%s|owner:%s|ownerMsp:%s|parents:%s|children:%s|loss:%.4f|created:%s",
 		batch.BatchID,
 		batch.BatchType,
 		batch.CropType,
@@ -34,6 +34,7 @@ func calculateBatchStateHash(batch *Batch) string {
 		batch.Stage,
 		batch.Status,
 		batch.CurrentOwner,
+		batch.CurrentOwnerMSP,
 		strings.Join(parents, ","),
 		strings.Join(children, ","),
 		batch.ProcessingLoss,
@@ -87,12 +88,23 @@ func issueCertificateInternal(ctx contractapi.TransactionContextInterface, batch
 	// Index certificate under batch
 	batchCertsKey := fmt.Sprintf("BATCH_CERTS_%s", batch.BatchID)
 	var certList []string
-	if data, err := ctx.GetStub().GetState(batchCertsKey); err == nil && len(data) > 0 {
-		_ = json.Unmarshal(data, &certList)
+	data, err := ctx.GetStub().GetState(batchCertsKey)
+	if err != nil {
+		return nil, fmt.Errorf("failed to read batch certificate index: %w", err)
+	}
+	if len(data) > 0 {
+		if err := json.Unmarshal(data, &certList); err != nil {
+			return nil, fmt.Errorf("failed to decode batch certificate index: %w", err)
+		}
 	}
 	certList = append(certList, certID)
-	listBytes, _ := json.Marshal(certList)
-	_ = ctx.GetStub().PutState(batchCertsKey, listBytes)
+	listBytes, err := json.Marshal(certList)
+	if err != nil {
+		return nil, fmt.Errorf("failed to encode batch certificate index: %w", err)
+	}
+	if err := ctx.GetStub().PutState(batchCertsKey, listBytes); err != nil {
+		return nil, fmt.Errorf("failed to update batch certificate index: %w", err)
+	}
 
 	// Append CERTIFICATE_ISSUED event to the batch
 	eventData := fmt.Sprintf(`{"certId":"%s","certHash":"%s","batchStateHash":"%s"}`, certID, certHash, stateHash)
@@ -130,21 +142,25 @@ func getCertificate(ctx contractapi.TransactionContextInterface, certID string) 
 func getCertificatesForBatch(ctx contractapi.TransactionContextInterface, batchID string) ([]*Certificate, error) {
 	batchCertsKey := fmt.Sprintf("BATCH_CERTS_%s", batchID)
 	data, err := ctx.GetStub().GetState(batchCertsKey)
-	if err != nil || len(data) == 0 {
+	if err != nil {
+		return nil, fmt.Errorf("failed to read certificate index for batch %s: %w", batchID, err)
+	}
+	if len(data) == 0 {
 		return []*Certificate{}, nil
 	}
 
 	var certIDs []string
 	if err := json.Unmarshal(data, &certIDs); err != nil {
-		return []*Certificate{}, nil
+		return nil, fmt.Errorf("failed to decode certificate index for batch %s: %w", batchID, err)
 	}
 
 	var certs []*Certificate
 	for _, cid := range certIDs {
 		c, err := getCertificate(ctx, cid)
-		if err == nil && c != nil {
-			certs = append(certs, c)
+		if err != nil {
+			return nil, fmt.Errorf("failed to load certificate %s: %w", cid, err)
 		}
+		certs = append(certs, c)
 	}
 
 	return certs, nil
