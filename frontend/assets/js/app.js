@@ -1,5 +1,10 @@
 import { CONFIG } from './api.js';
 
+const isDashboard = window.location.pathname.endsWith('/pages/dashboard.html');
+if (isDashboard && !CONFIG.DEMO_MODE && !sessionStorage.getItem('cc_token')) {
+  window.location.replace('login.html');
+}
+
 // Banner display in demo mode
 if (CONFIG.DEMO_MODE) {
   const banner = document.createElement('div');

@@ -17,7 +17,8 @@ const DEMO = {
     email: 'farmer@example.com',
     role: 'farmer',
     role_label: 'Farmer / Grower',
-    organization: 'Green Valley Organic Co-op'
+    organization: 'Green Valley Organic Co-op',
+    is_verified: true
   },
   batches: [
     {
@@ -113,51 +114,97 @@ export class ApiError extends Error {
   }
 }
 
+let refreshInFlight = null;
+
+export function clearSession() {
+  sessionStorage.removeItem('cc_token');
+  sessionStorage.removeItem('cc_refresh');
+  sessionStorage.removeItem('cc_user');
+}
+
+function messageFromError(data, fallback) {
+  if (typeof data?.detail === 'string') return data.detail;
+  if (typeof data?.message === 'string') return data.message;
+  if (data && typeof data === 'object') {
+    const messages = Object.entries(data).flatMap(([field, errors]) => {
+      const list = Array.isArray(errors) ? errors : [errors];
+      return list.map(error => `${field}: ${typeof error === 'string' ? error : JSON.stringify(error)}`);
+    });
+    if (messages.length) return messages.join(' ');
+  }
+  return fallback;
+}
+
+async function request(path, { method = 'GET', body, auth = true, token = null } = {}) {
+  const normalizedPath = path.startsWith('/') ? path : `/${path}`;
+  const headers = {};
+  if (body !== undefined) headers['Content-Type'] = 'application/json';
+  const bearer = token || (auth ? sessionStorage.getItem('cc_token') : null);
+  if (bearer) headers.Authorization = `Bearer ${bearer}`;
+  let response;
+  try {
+    response = await fetch(`${CONFIG.API_BASE}${normalizedPath}`, {
+      method,
+      headers,
+      body: body === undefined ? undefined : JSON.stringify(body)
+    });
+  } catch {
+    throw new ApiError('Cannot connect to the backend. Check that Django is running.', 0);
+  }
+  let data = null;
+  if (response.status !== 204) {
+    const contentType = response.headers.get('content-type') || '';
+    if (contentType.includes('json')) {
+      try { data = await response.json(); } catch { data = null; }
+    } else {
+      try { data = await response.text(); } catch { data = null; }
+    }
+  }
+  if (!response.ok) {
+    throw new ApiError(messageFromError(data, `Request failed with status ${response.status}.`), response.status, data);
+  }
+  return data;
+}
+
+async function refreshAccessToken() {
+  if (refreshInFlight) return refreshInFlight;
+  const refresh = sessionStorage.getItem('cc_refresh');
+  if (!refresh) {
+    clearSession();
+    return null;
+  }
+  refreshInFlight = request('/auth/refresh/', {
+    method: 'POST', auth: false, body: { refresh }
+  }).then(data => {
+    if (!data?.access) throw new ApiError('Session refresh returned no access token.', 401);
+    sessionStorage.setItem('cc_token', data.access);
+    if (data.refresh) sessionStorage.setItem('cc_refresh', data.refresh);
+    return data.access;
+  }).catch(() => {
+    clearSession();
+    return null;
+  }).finally(() => { refreshInFlight = null; });
+  return refreshInFlight;
+}
+
 /**
  * Universal API Request Handler
  */
 export async function api(path, { method = 'GET', body, auth = true } = {}) {
-  // Ensure path starts with a slash
   const normalizedPath = path.startsWith('/') ? path : `/${path}`;
-
   // Use simulation in demo mode
   if (CONFIG.DEMO_MODE) {
     return simulateDemo(normalizedPath, method, body);
   }
-
-  const headers = { 'Content-Type': 'application/json' };
-  const token = sessionStorage.getItem('cc_token');
-
-  if (auth && token) {
-    headers.Authorization = `Bearer ${token}`;
-  }
-
-  let res;
+  let data;
   try {
-    res = await fetch(`${CONFIG.API_BASE}${normalizedPath}`, {
-      method,
-      headers,
-      body: body ? JSON.stringify(body) : undefined
-    });
-  } catch (err) {
-    throw new ApiError('Cannot connect to backend server. Please verify Django is running.', 0);
+    data = await request(path, { method, body, auth });
+  } catch (error) {
+    if (!(error instanceof ApiError) || error.status !== 401 || !auth) throw error;
+    const newToken = await refreshAccessToken();
+    if (!newToken) throw error;
+    return request(path, { method, body, auth, token: newToken });
   }
-
-  let data = null;
-  try {
-    data = await res.json();
-  } catch {
-    // Empty body response (e.g. 204 No Content)
-  }
-
-  if (!res.ok) {
-    const errorMsg =
-      data?.detail ||
-      data?.message ||
-      (typeof data === 'object' ? JSON.stringify(data) : `Request failed with status ${res.status}`);
-    throw new ApiError(errorMsg, res.status, data);
-  }
-
   return data;
 }
 
@@ -171,18 +218,73 @@ function simulateDemo(path, method, body) {
       if (path.startsWith('/auth/login')) {
         return resolve({
           access: 'demo-jwt-access-token',
+          refresh: 'demo-jwt-refresh-token',
           token: 'demo-jwt-access-token',
           user: DEMO.me
         });
       }
+      if (path.startsWith('/auth/register')) {
+        const roleLabels = {
+          consumer: 'Consumer', farmer: 'Farmer', supplier: 'Collection Center',
+          warehouse: 'Warehouse', transporter: 'Transporter',
+          processor: 'Processing Unit', inspector: 'Quality Inspector', retailer: 'Distribution'
+        };
+        const user = {
+          ...DEMO.me,
+          email: body.email,
+          name: `${body.first_name || ''} ${body.last_name || ''}`.trim() || body.email,
+          role: body.role || 'consumer',
+          role_label: roleLabels[body.role] || 'Consumer',
+          organization: body.organization || '',
+          is_verified: body.role === 'consumer'
+        };
+        sessionStorage.setItem('cc_user', JSON.stringify(user));
+        return resolve({ access: 'demo-jwt-access-token', refresh: 'demo-jwt-refresh-token', user });
+      }
+      if (path.startsWith('/auth/roles')) return resolve([
+        { value: 'consumer', label: 'Consumer', self_assignable: true },
+        { value: 'farmer', label: 'Farmer', self_assignable: true },
+        { value: 'supplier', label: 'Collection Center', self_assignable: true },
+        { value: 'warehouse', label: 'Warehouse', self_assignable: true },
+        { value: 'transporter', label: 'Transporter', self_assignable: true },
+        { value: 'processor', label: 'Processing Unit', self_assignable: true },
+        { value: 'inspector', label: 'Quality Inspector', self_assignable: true },
+        { value: 'retailer', label: 'Distribution', self_assignable: true }
+      ]);
+      if (path.startsWith('/auth/refresh')) return resolve({ access: 'demo-jwt-access-token' });
+      if (path.startsWith('/auth/logout')) return resolve(null);
+
+      const eventRoute = path.match(/^\/batches\/([^/]+)\/events\/$/);
+      if (eventRoute) {
+        if (!DEMO.events) DEMO.events = [];
+        if (method === 'POST') {
+          const saved = { id: Date.now(), ...body, batch_code: decodeURIComponent(eventRoute[1]), blockchain_status: 'NOT_SUBMITTED', occurred_at: body.occurred_at || new Date().toISOString() };
+          DEMO.events.unshift(saved);
+          return resolve(saved);
+        }
+        return resolve(DEMO.events.filter(item => item.batch_code === decodeURIComponent(eventRoute[1])));
+      }
+
+      const inspectionRoute = path.match(/^\/batches\/([^/]+)\/inspections\/$/);
+      if (inspectionRoute) {
+        if (!DEMO.inspections) DEMO.inspections = [];
+        if (method === 'POST') {
+          const saved = { id: Date.now(), ...body, batch_code: decodeURIComponent(inspectionRoute[1]), blockchain_status: 'NOT_SUBMITTED' };
+          DEMO.inspections.unshift(saved);
+          return resolve(saved);
+        }
+        return resolve(DEMO.inspections.filter(item => item.batch_code === decodeURIComponent(inspectionRoute[1])));
+      }
+      if (/^\/batches\/[^/]+\/history\/$/.test(path)) return resolve({ events: [], lineage: [], error: null });
 
       // User profile
       if (path.startsWith('/auth/me') || path === '/me/') {
-        return resolve(DEMO.me);
+        try { return resolve(JSON.parse(sessionStorage.getItem('cc_user')) || DEMO.me); }
+        catch { return resolve(DEMO.me); }
       }
 
       // Batch listing
-      if (path.startsWith('/batches/') || path === '/batches') {
+      if (path === '/batches/' || path === '/batches' || path.startsWith('/batches/?')) {
         if (method === 'POST') {
           const newBatch = {
             id: DEMO.batches.length + 1,
@@ -246,7 +348,14 @@ export const esc = s =>
   );
 
 const STATUS_MAP = {
+  COMMITTED: ['confirmed', 'Committed on Ledger'],
   CONFIRMED: ['confirmed', 'Confirmed on Ledger'],
+  SUBMITTED: ['pending', 'Submitted to Ledger'],
+  NOT_SUBMITTED: ['pending', 'Not Submitted'],
+  INVALID: ['failed', 'Invalid on Ledger'],
+  UNKNOWN: ['attention', 'Ledger Status Unknown'],
+  OFF_CHAIN: ['pending', 'Off-chain only'],
+  off_chain: ['pending', 'Off-chain only'],
   PENDING: ['pending', 'Pending Confirmation'],
   FAILED: ['failed', 'Verification Failed'],
   ATTENTION: ['attention', 'Needs Attention'],

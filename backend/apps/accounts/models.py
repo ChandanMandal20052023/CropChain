@@ -68,12 +68,12 @@ class User(AbstractUser):
     class Role(models.TextChoices):
         ADMIN = "admin", "Administrator"
         FARMER = "farmer", "Farmer"
-        SUPPLIER = "supplier", "Supplier"
-        WAREHOUSE = "warehouse", "Warehouse Operator"
+        SUPPLIER = "supplier", "Collection Center"
+        WAREHOUSE = "warehouse", "Warehouse"
         TRANSPORTER = "transporter", "Transporter"
-        PROCESSOR = "processor", "Processor"
+        PROCESSOR = "processor", "Processing Unit"
         INSPECTOR = "inspector", "Quality Inspector"
-        RETAILER = "retailer", "Retailer"
+        RETAILER = "retailer", "Distribution"
         CONSUMER = "consumer", "Consumer"
 
     username = None

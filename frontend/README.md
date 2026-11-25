@@ -16,10 +16,12 @@ frontend/
 │       ├── app.js              # Global app controller and demo mode banner
 │       ├── dashboard.js        # Operations dashboard controller (stats & batch management)
 │       ├── login.js            # JWT authentication and session persistence
+│       ├── signup.js           # Registration, account type selection, and session setup
 │       └── track.js            # Public product passport verification logic
 ├── pages/
 │   ├── dashboard.html          # Operations dashboard for farmers and logistics actors
 │   ├── login.html              # Authenticated user sign-in portal
+│   ├── signup.html             # Create an account with a supply-chain account type
 │   └── track.html              # Public QR-accessible product passport page
 ├── index.html                  # Landing page and platform overview
 └── README.md                   # Frontend documentation (this file)

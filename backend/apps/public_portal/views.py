@@ -2,8 +2,13 @@
 
 import logging
 import secrets
+from io import BytesIO
+from urllib.parse import urlencode
 
+import qrcode
+from django.conf import settings
 from django.db import IntegrityError
+from django.http import HttpResponse
 from django.utils import timezone
 from rest_framework import status
 from rest_framework.permissions import AllowAny
@@ -112,7 +117,7 @@ class BatchPublicTrackView(APIView):
                     "event_time": event.occurred_at.isoformat(),
                     "status": (
                         "confirmed"
-                        if event.blockchain_status == "CONFIRMED"
+                        if event.blockchain_status in {"COMMITTED", "CONFIRMED"}
                         else "off_chain"
                     ),
                     "tx_id": event.blockchain_tx_id or None,
@@ -166,3 +171,27 @@ class BatchPublicTrackView(APIView):
             },
             status=status.HTTP_200_OK,
         )
+
+
+class BatchPublicQRView(APIView):
+    """Generate a QR image that opens the configured public tracking page."""
+
+    permission_classes = [AllowAny]
+
+    def get(self, request, batch_code):
+        if not Batch.objects.filter(batch_code=batch_code, is_public=True).exists():
+            return Response(
+                {"detail": "No public batch found with this code."},
+                status=status.HTTP_404_NOT_FOUND,
+            )
+        base_url = getattr(
+            settings,
+            "CROPCHAIN_PUBLIC_TRACKING_URL",
+            "http://127.0.0.1:8080/pages/track.html",
+        )
+        target = f"{base_url}?{urlencode({'batch': batch_code})}"
+        output = BytesIO()
+        qrcode.make(target).save(output, format="PNG")
+        response = HttpResponse(output.getvalue(), content_type="image/png")
+        response["Cache-Control"] = "public, max-age=300"
+        return response

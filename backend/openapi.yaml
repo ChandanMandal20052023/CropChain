@@ -180,6 +180,17 @@ paths:
       responses:
         '200': {description: Public tracking details}
         '404': {description: Public batch not found}
+  /public/track/{batch_code}/qr/:
+    security: []
+    parameters: [{$ref: '#/components/parameters/BatchCode'}]
+    get:
+      summary: Generate a QR code for the public tracking page
+      responses:
+        '200':
+          description: PNG QR code image
+          content:
+            image/png: {schema: {type: string, format: binary}}
+        '404': {description: Public batch not found}
   /audit/:
     get: {summary: Search audit records as administrator, responses: {'200': {description: Audit records}}}
   /audit/{request_id}/:

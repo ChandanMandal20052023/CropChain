@@ -45,9 +45,16 @@ async function fetchAndRenderPassport(batchCode) {
           ${txId ? `<small style="font-family:monospace;color:var(--forest);margin-top:4px">Tx: ${esc(txId)}</small>` : ''}
         </li>`;
     }).join('');
-    const product = passport.product || `${passport.crop_name || 'Product'}${passport.variety ? ` (${passport.variety})` : ''}`;
-    const origin = passport.origin || [passport.farm?.name, passport.farm?.district, passport.farm?.region].filter(Boolean).join(', ') || 'Origin details unavailable';
-    const verification = passport.verification || passport.status_label || (passport.verified ? 'CONFIRMED' : passport.status);
+    const productInfo = passport.product;
+    const product = typeof productInfo === 'string'
+      ? productInfo
+      : `${productInfo?.name || passport.crop_name || 'Product'}${productInfo?.variety || passport.variety ? ` (${productInfo?.variety || passport.variety})` : ''}`;
+    const originInfo = passport.origin;
+    const origin = typeof originInfo === 'string'
+      ? originInfo
+      : [originInfo?.name || passport.farm?.name, originInfo?.district || passport.farm?.district, originInfo?.region || passport.farm?.region, originInfo?.country].filter(Boolean).join(', ') || 'Origin details unavailable';
+    const verification = passport.verification?.status || passport.status_label || (passport.verified ? 'COMMITTED' : 'NOT_SUBMITTED');
+    const verificationTx = passport.verification?.tx_id;
 
     resultContainer.innerHTML = `
       <div class="card">
@@ -63,10 +70,18 @@ async function fetchAndRenderPassport(batchCode) {
         <h3 style="font-size:17px;margin:0 0 16px;color:var(--forest)">Supply Chain History &amp; Audit Trail</h3>
         ${eventsList ? `<ol class="timeline">${eventsList}</ol>` : '<p class="state">No public supply-chain events have been recorded yet.</p>'}
         <div style="background:#fbf9f4;border:1px dashed var(--line);border-radius:12px;padding:14px 18px;margin-top:24px;font-size:13px;color:var(--mute)">
-          <b>Verification:</b> Passport status is based on the batch record. Ledger transaction details appear when available.
+          <b>Ledger verification:</b> ${esc(verification)}${verificationTx ? ` · Transaction ${esc(verificationTx)}` : ''}. A batch record alone does not mean it is committed to the ledger.
+        </div>
+        <div style="display:flex;align-items:center;gap:16px;margin-top:18px">
+          <img alt="QR code for this product passport" width="128" height="128" src="${apiUrl(`/public/track/${encodeURIComponent(passport.batch_code)}/qr/`)}" onerror="this.hidden=true">
+          <span style="color:var(--mute)">Scan to open this passport.</span>
         </div>
       </div>`;
   } catch (err) {
     resultContainer.innerHTML = `<div class="err" role="alert"><strong>Batch lookup error:</strong> ${esc(err.message)}</div>`;
   }
+}
+
+function apiUrl(path) {
+  return `${window.CROPCHAIN_API_BASE || 'http://127.0.0.1:8000/api/v1'}${path}`;
 }

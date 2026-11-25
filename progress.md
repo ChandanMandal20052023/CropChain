@@ -1,7 +1,8 @@
 # CropChain Backend and Blockchain Progress
 
-**Updated:** 2026-11-25  
-**Review basis:** Static repository review. Tests, migrations, and a live Fabric network have not been run for the latest changes.
+**Updated:** 2026-11-26
+**GitHub commit:** [`52a0a1c852ff887c1e24c7809862775cb6b64255`](https://github.com/ChandanMandal20052023/CropChain/commit/52a0a1c852ff887c1e24c7809862775cb6b64255) (`Implement backend and Fabric milestone integration`)
+**Review basis:** Static repository review. The frontend/backend items under “Current workspace changes” are uncommitted and are not part of the linked commit. Tests, migrations, and a live Fabric network have not been run for the latest changes.
 
 ## Completed in code
 
@@ -36,3 +37,17 @@
 ## Current evidence status
 
 The implementation tracker records **0 verified backend or blockchain implementation tasks**. Code presence is recorded separately from acceptance evidence. No live Fabric or end-to-end result has been recorded for the latest changes.
+
+The completed backend and blockchain sections above describe code included in the linked GitHub commit. They record implementation status only; the commit does not include passing test, migration, bootstrap, or live-network evidence.
+
+## Current workspace changes (not yet committed)
+
+- Frontend login stores access and refresh tokens, refreshes expired access tokens once, handles logout, and redirects unauthenticated users from the dashboard.
+- Added a sign-up page linked from sign-in. It loads self-assignable roles from the backend, submits to `/auth/register/`, validates password confirmation, stores the returned JWT pair, and reports when an operational account awaits administrator verification.
+- Sign-in now rejects malformed success responses without an access token. The dashboard hides farmer-only creation tools for other roles and displays a pending-verification notice for unverified accounts.
+- Registration account types now show only the requested stage labels: Farmer, Collection Center, Warehouse, Processing Unit, and Distribution. The options are present in the HTML immediately and refreshed from the API when JavaScript runs. Consumer and other roles are omitted from this dropdown; backend role keys remain unchanged.
+- The dashboard now displays Fabric transaction status separately from business batch status, avoids submitting a duplicate batch anchor, and provides batch detail, milestone, inspection, history, and public QR views backed by existing APIs.
+- Public passport rendering now handles the structured product, origin, and verification objects returned by the API. It includes the batch QR code and identifies ledger status from the transaction record.
+- Backend now generates a public QR PNG for public batches at `/api/v1/public/track/{batch_code}/qr/`, using the configurable `CROPCHAIN_PUBLIC_TRACKING_URL`. Public event status recognizes committed Fabric records.
+- OpenAPI, `.env.example`, and Compose configuration describe the QR endpoint and public tracking URL/MSP settings.
+- These workspace changes have only had a whitespace diff check. No tests, migrations, frontend runtime verification, or live Fabric checks were run.

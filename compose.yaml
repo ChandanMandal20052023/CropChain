@@ -31,9 +31,11 @@ services:
       DB_HOST: db
       DB_PORT: 3306
       CORS_ALLOWED_ORIGINS: http://127.0.0.1:8080,http://localhost:8080
+      CROPCHAIN_PUBLIC_TRACKING_URL: ${CROPCHAIN_PUBLIC_TRACKING_URL:-http://127.0.0.1:8080/pages/track.html}
       FABRIC_MODE: ${FABRIC_MODE:-disabled}
       FABRIC_GATEWAY_URL: http://fabric-gateway:8081
       FABRIC_GATEWAY_TOKEN: ${FABRIC_GATEWAY_TOKEN:?Set FABRIC_GATEWAY_TOKEN in .env}
+      FABRIC_MSP_ID: ${FABRIC_MSP_ID:-}
       FABRIC_CHAINCODE_NAME: ${FABRIC_CHAINCODE_NAME:-cropchain}
       FABRIC_CHANNEL_NAME: ${FABRIC_CHANNEL_NAME:-agrovaani-channel}
     depends_on:

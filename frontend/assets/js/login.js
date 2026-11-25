@@ -1,4 +1,4 @@
-import { api } from './api.js';
+import { api, clearSession } from './api.js';
 import './app.js';
 
 const form = document.getElementById('loginForm');
@@ -9,6 +9,7 @@ if (form) {
     event.preventDefault();
     errBox.classList.add('hidden');
     errBox.textContent = '';
+    clearSession();
 
     const submitBtn = form.querySelector('button[type="submit"]');
     const originalText = submitBtn.textContent;
@@ -27,9 +28,9 @@ if (form) {
 
       // Support both Django SimpleJWT ('access') and demo token ('token')
       const token = response.access || response.token;
-      if (token) {
-        sessionStorage.setItem('cc_token', token);
-      }
+      if (!token) throw new Error('The server did not return an access token. Please try again.');
+      sessionStorage.setItem('cc_token', token);
+      if (response.refresh) sessionStorage.setItem('cc_refresh', response.refresh);
       
       // Store user summary if provided
       if (response.user) {

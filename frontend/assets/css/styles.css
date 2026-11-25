@@ -380,6 +380,10 @@ label {
   max-width: 440px;
 }
 
+.auth .signup-card {
+  max-width: 760px;
+}
+
 /* Dashboard Sidebar Layout */
 .layout {
   display: grid;

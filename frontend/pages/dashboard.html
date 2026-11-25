@@ -40,6 +40,7 @@
       <header style="margin-bottom: 24px;">
         <h1 style="font-size: 32px; margin: 0; color: var(--forest);">Supply Chain Operations</h1>
         <p id="who" style="color: var(--mute); margin: 6px 0 0;">Loading authenticated identity…</p>
+        <p id="accountNotice" class="hidden" role="status" style="background:var(--warn-bg);color:#7a4b00;padding:12px 16px;border-radius:10px"></p>
       </header>
 
       <!-- Key Metrics -->
@@ -61,16 +62,19 @@
                 <th>Quantity</th>
                 <th>Current Stage</th>
                 <th>Ledger Status</th>
+                <th>Actions</th>
               </tr>
             </thead>
             <tbody id="rows">
               <tr>
-                <td colspan="5" class="state">Loading batches from ledger…</td>
+                <td colspan="6" class="state">Loading batches from backend…</td>
               </tr>
             </tbody>
           </table>
         </div>
       </section>
+
+      <section id="batchDetails" class="panel" hidden aria-live="polite"></section>
 
       <section id="farmPanel" class="panel" hidden>
         <h2 style="margin-top:0;font-size:20px;color:var(--forest);">Register a Farm</h2>
