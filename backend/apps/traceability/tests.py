@@ -79,8 +79,8 @@ class TraceabilityAPITestCase(APITestCase):
         self.assertEqual(response.data["event_type"], "harvested")
         self.assertEqual(response.data["unit"], Batch.Unit.KG)
         self.assertEqual(response.data["actor"]["email"], "farmer@example.com")
-        # A stored event is explicitly not claimed to be on the ledger.
-        self.assertEqual(response.data["blockchain_status"], "NOT_SUBMITTED")
+        # An unavailable ledger remains explicitly unverified.
+        self.assertEqual(response.data["blockchain_status"], "UNKNOWN")
         self.assertFalse(response.data["submitted_to_blockchain"])
 
         response = self.client.get(self.url())

@@ -14,6 +14,7 @@ from apps.accounts.models import User
 from apps.accounts.permissions import IsVerified
 from apps.audit.models import AuditLog
 from apps.batches.models import Batch
+from apps.blockchain.service import submit_milestone_event
 
 from .models import MilestoneEvent
 from .permissions import IsBatchEventActorOrAdmin
@@ -86,6 +87,12 @@ class BatchEventListCreate(generics.ListCreateAPIView):
             entity_id=batch.batch_code,
             metadata={"event_id": event.pk, "event_type": event.event_type},
         )
+
+        # The database event is durable even when Fabric is unavailable. Its
+        # response carries the separate ledger state; callers must not infer
+        # ledger verification from the HTTP create result.
+        submit_milestone_event(event)
+        event.refresh_from_db()
 
         return Response(
             MilestoneEventSerializer(event).data,

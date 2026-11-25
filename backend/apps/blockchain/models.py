@@ -37,6 +37,20 @@ class FabricTransaction(models.Model):
         blank=True,
         related_name="blockchain_transactions",
     )
+    milestone_event = models.ForeignKey(
+        "traceability.MilestoneEvent",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="blockchain_transactions",
+    )
+    quality_inspection = models.ForeignKey(
+        "quality.QualityInspection",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="blockchain_transactions",
+    )
     blockchain_app = models.CharField(max_length=100, blank=True)
     function = models.CharField(max_length=100, blank=True)
     payload_hash = models.CharField(max_length=64, blank=True)
@@ -131,5 +145,17 @@ class FabricTransaction(models.Model):
                 "failed_at",
                 "retry_count",
                 "updated_at",
+            ]
+        )
+
+    def mark_unknown(self, message):
+        """Record an unresolved submission without claiming it failed."""
+        self.status = self.TransactionStatus.UNKNOWN
+        self.error_message = message
+        self.last_error_at = timezone.now()
+        self.retry_count += 1
+        self.save(
+            update_fields=[
+                "status", "error_message", "last_error_at", "retry_count", "updated_at"
             ]
         )

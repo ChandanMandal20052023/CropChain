@@ -8,6 +8,10 @@ from rest_framework.response import Response
 
 from apps.access import visible_batches
 from apps.accounts.permissions import IsVerified, role_required
+from apps.blockchain.service import (
+    TransactionAnchoringError,
+    submit_batch_creation,
+)
 
 from .models import Batch
 from .permissions import IsBatchOwnerOrAdmin
@@ -86,6 +90,13 @@ class BatchListCreateView(generics.ListCreateAPIView):
         serializer = self.get_serializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         batch = serializer.save()
+        try:
+            submit_batch_creation(batch, request.user)
+        except TransactionAnchoringError:
+            # The DB batch is durable. Its serializer reports the separately
+            # persisted ledger status so an outage cannot be mistaken for a
+            # successful commit.
+            pass
         return Response(
             BatchSerializer(batch).data,
             status=status.HTTP_201_CREATED,

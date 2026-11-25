@@ -22,6 +22,7 @@ class BatchSerializer(serializers.ModelSerializer):
     allowed_next_statuses = serializers.ListField(
         child=serializers.CharField(), read_only=True
     )
+    blockchain = serializers.SerializerMethodField()
 
     class Meta:
         model = Batch
@@ -44,8 +45,19 @@ class BatchSerializer(serializers.ModelSerializer):
             "is_public",
             "created_at",
             "updated_at",
+            "blockchain",
         )
         read_only_fields = fields
+
+    def get_blockchain(self, obj):
+        transaction = obj.blockchain_transactions.order_by("-id").first()
+        if transaction is None:
+            return {"status": "NOT_SUBMITTED", "tx_id": None, "outcome": ""}
+        return {
+            "status": transaction.status,
+            "tx_id": transaction.tx_id,
+            "outcome": transaction.outcome,
+        }
 
 
 class BatchCreateSerializer(serializers.ModelSerializer):

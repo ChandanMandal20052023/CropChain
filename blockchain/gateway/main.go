@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"crypto/subtle"
 	"crypto/x509"
@@ -38,13 +39,15 @@ type transactionResult struct {
 }
 
 type gatewayService struct {
-	conn    *grpc.ClientConn
-	gw      *client.Gateway
-	channel string
-	token   string
-	txStore string
-	mu      sync.RWMutex
-	txs     map[string]transactionResult
+	conn        *grpc.ClientConn
+	gw          *client.Gateway
+	channel     string
+	token       string
+	txStore     string
+	chaincode   string
+	callbackURL string
+	mu          sync.RWMutex
+	txs         map[string]transactionResult
 }
 
 func required(name string) string {
@@ -127,12 +130,14 @@ func newGatewayService() (*gatewayService, error) {
 		return nil, fmt.Errorf("connect Fabric Gateway client: %w", err)
 	}
 	service := &gatewayService{
-		conn:    conn,
-		gw:      gw,
-		channel: required("FABRIC_CHANNEL_NAME"),
-		token:   required("FABRIC_GATEWAY_TOKEN"),
-		txStore: envOr("FABRIC_TX_STORE_PATH", "/data/transactions.json"),
-		txs:     make(map[string]transactionResult),
+		conn:        conn,
+		gw:          gw,
+		channel:     required("FABRIC_CHANNEL_NAME"),
+		token:       required("FABRIC_GATEWAY_TOKEN"),
+		txStore:     envOr("FABRIC_TX_STORE_PATH", "/data/transactions.json"),
+		chaincode:   envOr("FABRIC_CHAINCODE_NAME", "cropchain"),
+		callbackURL: strings.TrimSpace(os.Getenv("FABRIC_INTERNAL_CALLBACK_URL")),
+		txs:         make(map[string]transactionResult),
 	}
 	if err := service.loadTransactions(); err != nil {
 		gw.Close()
@@ -140,6 +145,77 @@ func newGatewayService() (*gatewayService, error) {
 		return nil, fmt.Errorf("load persisted transaction results: %w", err)
 	}
 	return service, nil
+}
+
+// listenForCommitEvents observes valid committed chaincode events and updates
+// both the Gateway's durable projection and the backend transaction record.
+func (s *gatewayService) listenForCommitEvents(ctx context.Context) {
+	network := s.gw.GetNetwork(s.channel)
+	for ctx.Err() == nil {
+		events, err := network.ChaincodeEvents(ctx, s.chaincode)
+		if err != nil {
+			log.Printf("start chaincode event listener: %v", err)
+			time.Sleep(2 * time.Second)
+			continue
+		}
+		for event := range events {
+			if event == nil || event.TransactionID == "" {
+				continue
+			}
+			payload := json.RawMessage(event.Payload)
+			if !json.Valid(payload) {
+				payload, _ = json.Marshal(string(event.Payload))
+			}
+			result := transactionResult{
+				TxID: event.TransactionID, Status: "COMMITTED", Outcome: "COMMITTED", Result: payload,
+			}
+			if err := s.recordTransaction(result); err != nil {
+				log.Printf("persist event commit %s: %v", event.TransactionID, err)
+				continue
+			}
+			s.notifyBackendCommit(ctx, event.TransactionID, event.EventName, event.BlockNumber, payload)
+		}
+		if ctx.Err() == nil {
+			log.Printf("chaincode event stream closed; reconnecting")
+			time.Sleep(2 * time.Second)
+		}
+	}
+}
+
+func (s *gatewayService) notifyBackendCommit(parent context.Context, txID, eventName string, blockNumber uint64, payload json.RawMessage) {
+	if s.callbackURL == "" {
+		return
+	}
+	body, err := json.Marshal(map[string]any{
+		"tx_id": txID, "status": "COMMITTED", "outcome": "COMMITTED",
+		"event_name": eventName, "block_number": blockNumber, "result": payload,
+	})
+	if err != nil {
+		log.Printf("encode backend commit callback %s: %v", txID, err)
+		return
+	}
+	for attempt := 0; attempt < 5 && parent.Err() == nil; attempt++ {
+		ctx, cancel := context.WithTimeout(parent, 5*time.Second)
+		request, err := http.NewRequestWithContext(ctx, http.MethodPost, s.callbackURL, bytes.NewReader(body))
+		if err == nil {
+			request.Header.Set("Content-Type", "application/json")
+			request.Header.Set("Authorization", "Bearer "+s.token)
+			response, requestErr := http.DefaultClient.Do(request)
+			if requestErr == nil {
+				response.Body.Close()
+				if response.StatusCode >= 200 && response.StatusCode < 300 {
+					cancel()
+					return
+				}
+				err = fmt.Errorf("backend callback returned HTTP %d", response.StatusCode)
+			} else {
+				err = requestErr
+			}
+		}
+		cancel()
+		log.Printf("backend commit callback %s attempt %d: %v", txID, attempt+1, err)
+		time.Sleep(time.Duration(attempt+1) * time.Second)
+	}
 }
 
 func envOr(name, fallback string) string {
@@ -401,6 +477,9 @@ func main() {
 	}
 	defer service.gw.Close()
 	defer service.conn.Close()
+	listenerCtx, stopListener := context.WithCancel(context.Background())
+	defer stopListener()
+	go service.listenForCommitEvents(listenerCtx)
 	mux := http.NewServeMux()
 	mux.HandleFunc("/health", func(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})

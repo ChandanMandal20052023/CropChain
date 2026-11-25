@@ -73,3 +73,35 @@ class Certificate(models.Model):
 
     def __str__(self):
         return f"{self.batch.batch_code} ({self.certificate_type})"
+
+
+class QualityInspection(models.Model):
+    """A structured inspector report linked to a batch and Fabric intent."""
+
+    class Result(models.TextChoices):
+        PASSED = "PASSED", "Passed"
+        FAILED = "FAILED", "Failed"
+        CONDITIONAL = "CONDITIONAL", "Conditional"
+
+    batch = models.ForeignKey(
+        "batches.Batch", on_delete=models.PROTECT, related_name="inspections"
+    )
+    inspector = models.ForeignKey(
+        "accounts.User", on_delete=models.PROTECT, related_name="inspections"
+    )
+    inspection_type = models.CharField(max_length=120)
+    result = models.CharField(max_length=20, choices=Result.choices)
+    evidence_hash = models.CharField(max_length=64, blank=True)
+    details = models.TextField(blank=True)
+    blockchain_tx_id = models.CharField(max_length=128, blank=True)
+    blockchain_status = models.CharField(
+        max_length=20, default="NOT_SUBMITTED", db_index=True
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["-created_at", "-id"]
+
+    def __str__(self):
+        return f"{self.batch.batch_code} ({self.inspection_type}: {self.result})"

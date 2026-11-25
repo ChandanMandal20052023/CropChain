@@ -275,6 +275,11 @@ cd CropChain
    python manage.py migrate
    ```
 
+   Legacy free-form organization labels are imported as inactive membership
+   records. Review and activate memberships in Django Admin before they grant
+   cross-record visibility. The OpenAPI contract is available at
+   `http://127.0.0.1:8000/api/v1/openapi.yaml`.
+
 5. **Create an administrator account**:
    ```bash
    python manage.py createsuperuser
@@ -285,6 +290,8 @@ cd CropChain
    python manage.py runserver 127.0.0.1:8000
    ```
    The REST API will be live at `http://127.0.0.1:8000/api/v1/`.
+   To reconcile unresolved Fabric transaction intents, schedule
+   `python manage.py reconcile_fabric_transactions` after enabling Fabric.
 
 ---
 
@@ -350,11 +357,11 @@ docker compose -f docker/docker-compose-network.yaml up -d
 | **Batches** | Batch creation, automated code generation, lifecycle FSM | **Completed** | `backend/apps/batches/` |
 | **Chaincode** | Go smart contracts, deterministic state hashing, mass conservation | **Completed** | `blockchain/chaincode/chaincode/` |
 | **Chaincode Tests** | Mock stub unit tests (authorization, packing, hashing, idempotency) | **Completed** | `blockchain/chaincode/tests/` |
-| **Network Config** | Raft consensus, 8 peer MSPs, CouchDB, connection profiles | **Completed** | `blockchain/network/` |
+| **Network Config** | Raft consensus, 8 peer MSPs, CouchDB, connection profiles and bootstrap script | **Implemented, unverified** | `blockchain/network/` |
 | **Frontend UI** | Operations dashboard, login, and public QR passport view | **Completed** | `frontend/` |
 | **Audit** | Security audit logging model | **In Progress** | `backend/apps/audit/models.py` |
-| **Off-Chain Bridge** | Automated Django-to-Fabric Gateway background listener | **Planned** | `backend/apps/blockchain/` |
-| **Quality Module** | Lab certificate upload & hash verification API | **Planned** | `backend/apps/quality/` |
+| **Off-Chain Bridge** | Batch, milestone and inspection transaction submission, commit event callback and reconciliation command | **Implemented, unverified** | `backend/apps/blockchain/`, `blockchain/gateway/` |
+| **Quality Module** | Inspection API plus certificate upload, download and SHA-256 verification | **Implemented, unverified** | `backend/apps/quality/` |
 | **Telemetry** | IoT sensor data ingestion (temperature, humidity, GPS) | **Planned** | Future Phase |
 
 ---
@@ -381,8 +388,8 @@ CropChain is designed and developed through the collaborative efforts of our cor
 - [x] Crop Batch Registration & Finite State Machine
 - [x] Hyperledger Fabric Go Smart Contracts & DAG Provenance Logic
 - [x] Consumer QR Product Passport Web Interface
-- [ ] Automated Django-to-Fabric Gateway Event Listener
-- [ ] Quality Certificate Upload with SHA-256 Verification API
+- [x] Gateway chaincode commit listener with authenticated backend callback (unverified)
+- [x] Quality Certificate Upload with SHA-256 Verification API
 - [ ] Real-time IoT Container Sensor Integration (Temperature & Humidity)
 - [ ] GPS Transit Route Telematics
 - [ ] GS1 / EPCIS 2.0 Global Standards Alignment

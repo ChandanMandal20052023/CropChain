@@ -127,7 +127,7 @@ class BlockchainTests(APITestCase):
         )
         tx = FabricTransaction.objects.get(batch=self.batch)
         self.assertIsNone(tx.tx_id)
-        self.assertEqual(tx.status, FabricTransaction.TransactionStatus.FAILED)
+        self.assertEqual(tx.status, FabricTransaction.TransactionStatus.UNKNOWN)
 
     def test_other_users_cannot_submit_a_batch(self):
         self.authenticate(self.other_farmer)

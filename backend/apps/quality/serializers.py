@@ -8,7 +8,7 @@ from django.core.files.base import ContentFile
 from django.core.files.storage import default_storage
 from rest_framework import serializers
 
-from .models import Certificate
+from .models import Certificate, QualityInspection
 
 #: File types we accept, and the signature bytes that must match.
 ALLOWED_EXTENSIONS = {".pdf", ".png", ".jpg", ".jpeg", ".gif", ".tif", ".tiff"}
@@ -157,3 +157,35 @@ class CertificateCreateSerializer(serializers.Serializer):
             sha256=sha256,
             status=Certificate.Status.PENDING,
         )
+
+
+class QualityInspectionSerializer(serializers.ModelSerializer):
+    batch_code = serializers.CharField(source="batch.batch_code", read_only=True)
+    inspector = serializers.SerializerMethodField()
+
+    class Meta:
+        model = QualityInspection
+        fields = (
+            "id", "batch_code", "inspector", "inspection_type", "result",
+            "evidence_hash", "details", "blockchain_tx_id", "blockchain_status",
+            "created_at",
+        )
+        read_only_fields = fields
+
+    def get_inspector(self, obj):
+        return {"id": obj.inspector_id, "email": obj.inspector.email}
+
+
+class QualityInspectionCreateSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = QualityInspection
+        fields = ("inspection_type", "result", "evidence_hash", "details")
+        extra_kwargs = {"evidence_hash": {"required": False, "allow_blank": True}}
+
+    def validate_evidence_hash(self, value):
+        if value and (
+            len(value) != 64
+            or any(character not in "0123456789abcdefABCDEF" for character in value)
+        ):
+            raise serializers.ValidationError("Provide a 64-character SHA-256 hex digest.")
+        return value.lower()

@@ -15,10 +15,26 @@ Including another URLconf
     2. Add a URL to urlpatterns:  path('blog/', include('blog.urls'))
 """
 from django.contrib import admin
+from django.conf import settings
+from django.http import HttpResponse
 from django.urls import include, path
+from rest_framework.permissions import AllowAny
+from rest_framework.views import APIView
+
+
+class OpenAPISchemaView(APIView):
+    """Serve the checked-in, versioned OpenAPI contract."""
+
+    permission_classes = [AllowAny]
+    authentication_classes = []
+
+    def get(self, request):
+        schema = (settings.BASE_DIR / "openapi.yaml").read_text(encoding="utf-8")
+        return HttpResponse(schema, content_type="application/vnd.oai.openapi")
 
 urlpatterns = [
     path('admin/', admin.site.urls),
+    path("api/v1/openapi.yaml", OpenAPISchemaView.as_view(), name="openapi-schema"),
 
     path(
         "api/v1/",

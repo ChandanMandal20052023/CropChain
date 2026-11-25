@@ -42,7 +42,16 @@ def can_view_farm(user, farm):
         return False
     if can_view_all_records(user):
         return True
-    return farm.owner_id == user.id
+    if farm.owner_id == user.id:
+        return True
+    active_orgs = user.organization_memberships.filter(
+        is_active=True, organization__is_active=True
+    ).values_list("organization_id", flat=True)
+    return farm.owner.organization_memberships.filter(
+        is_active=True,
+        organization__is_active=True,
+        organization_id__in=active_orgs,
+    ).exists()
 
 
 def visible_farms(user):
@@ -52,7 +61,17 @@ def visible_farms(user):
     queryset = Farm.objects.all()
     if can_view_all_records(user):
         return queryset
-    return queryset.filter(owner_id=user.id)
+    active_orgs = user.organization_memberships.filter(
+        is_active=True, organization__is_active=True
+    ).values_list("organization_id", flat=True)
+    return queryset.filter(
+        Q(owner_id=user.id)
+        | Q(
+            owner__organization_memberships__is_active=True,
+            owner__organization_memberships__organization__is_active=True,
+            owner__organization_memberships__organization_id__in=active_orgs,
+        )
+    ).distinct()
 
 
 def can_view_batch(user, batch):
@@ -61,6 +80,15 @@ def can_view_batch(user, batch):
     if can_view_all_records(user):
         return True
     if batch.created_by_id == user.id or batch.farm.owner_id == user.id:
+        return True
+    active_orgs = user.organization_memberships.filter(
+        is_active=True, organization__is_active=True
+    ).values_list("organization_id", flat=True)
+    if batch.farm.owner.organization_memberships.filter(
+        is_active=True,
+        organization__is_active=True,
+        organization_id__in=active_orgs,
+    ).exists():
         return True
     return batch.events.filter(actor=user).exists()
 
@@ -72,8 +100,18 @@ def visible_batches(user):
     queryset = Batch.objects.all()
     if can_view_all_records(user):
         return queryset
+    active_orgs = user.organization_memberships.filter(
+        is_active=True, organization__is_active=True
+    ).values_list("organization_id", flat=True)
     return queryset.filter(
-        Q(created_by=user) | Q(farm__owner=user) | Q(events__actor=user)
+        Q(created_by=user)
+        | Q(farm__owner=user)
+        | Q(events__actor=user)
+        | Q(
+            farm__owner__organization_memberships__is_active=True,
+            farm__owner__organization_memberships__organization__is_active=True,
+            farm__owner__organization_memberships__organization_id__in=active_orgs,
+        )
     ).distinct()
 
 

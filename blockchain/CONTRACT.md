@@ -68,6 +68,7 @@ the response includes a `tx_id` when one was allocated. Query routes return
 | `StoreBatch` | `StoreBatchInput` | warehouse |
 | `ProcessBatch` | `ProcessBatchInput` | manufacturer |
 | `RecordInspection` | `RecordInspectionInput` | inspector |
+| `RecordMilestone` | `RecordMilestoneInput` | role mapped to the milestone event type |
 | `IssueCertificate` | `IssueCertificateInput` | inspector |
 | `RetailBatch` | `RetailBatchInput` | retailer |
 | `RecordRetailSale` | `RecordRetailSaleInput` | retailer |
@@ -75,6 +76,28 @@ the response includes a `tx_id` when one was allocated. Query routes return
 | `GetBatchEvents` | batch ID string | read |
 | `GetBatchLineage` | batch ID string | read |
 | `GetCertificate` | certificate ID string | read |
+
+`RecordMilestoneInput` contains `txKey`, `batchId`, `eventType`, and a `data`
+object. Supported event types and roles are: `harvested` (farmer),
+`collection_center_received` (collection center), `inspection_completed`
+(inspector), `warehouse_received` and `storage_checkpoint` (warehouse),
+`processing_started` and `processing_completed` (manufacturer), `dispatched`
+and `delivered` (transporter or retailer), and `retail_availability`
+(retailer). This operation appends immutable history; it does not alter batch
+custody or lifecycle state. Those changes remain the responsibility of the
+dedicated transition functions.
+
+The Django API event-create route (`POST /api/v1/batches/{batch_code}/events/`)
+stores the event and its Fabric transaction intent, then submits
+`RecordMilestone`. The event response reports its separate
+`blockchain_status`/`blockchain_tx_id`; a successful database write alone is
+not commit evidence. Transaction status reconciliation uses the transaction
+detail route with `?reconcile=true`; `COMMITTED` is the only verified state.
+Events whose submission had no known transaction ID can be retried by their
+actor or an administrator with `POST /api/v1/events/{event_id}/submit/`.
+Verified inspectors can submit structured reports through
+`POST /api/v1/batches/{batch_code}/inspections/`; the API uses
+`RecordInspection` and carries the supplied evidence SHA-256 digest.
 
 New batches record the transaction certificate's actor ID and MSP as current
 owner; the client supplied `farmerId` is descriptive and cannot override that
@@ -103,13 +126,18 @@ volume. This survives a Gateway restart. When a transaction is absent or still
 pending/unknown in that snapshot, the status route queries Fabric QSCC
 `GetTransactionByID` and stores the committed validation result. If QSCC is
 unavailable or the transaction is not found, the result remains `UNKNOWN`;
-this is a query-on-demand reconciler, not a background event listener.
+this query-on-demand reconciler supplements the Gateway chaincode event
+listener. Valid committed chaincode events update the Gateway observation and
+send an authenticated callback to `POST /api/v1/internal/fabric/commit/` using
+the Gateway bearer secret. Missing DB intents are retried briefly; the backend
+reconciliation command remains the recovery path if the callback window
+expires.
 
 ## Local deployment boundary
 
-`crypto-config.yaml`, `configtx.yaml`, and Compose files are templates. They do
-not include generated MSP/TLS material, a channel block, channel join, or
-chaincode lifecycle approvals. Generate/provision those artifacts with the
-matching Fabric 3.1 tools and secure credentials before enabling
-`FABRIC_MODE`. The Compose network is a single local development orderer and
-one peer per organization; it is not a production HA configuration.
+`crypto-config.yaml`, `configtx.yaml`, and Compose files are templates.
+`blockchain/network/bootstrap.ps1` automates cryptogen material, channel
+creation/join, peer joins, and chaincode lifecycle approval/commit. It still
+requires Fabric 3.1 tools and a provisioned orderer admin TLS client
+certificate/key. The Compose network has one local development orderer and one
+peer per organization; it is not a production HA configuration.

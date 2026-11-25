@@ -4,6 +4,22 @@ from django.contrib.auth.models import AbstractUser, BaseUserManager
 from django.db import models
 
 
+class Organization(models.Model):
+    """A normalized consortium organization and its Fabric MSP identity."""
+
+    name = models.CharField(max_length=150, unique=True)
+    fabric_msp_id = models.CharField(max_length=120, unique=True, null=True, blank=True)
+    is_active = models.BooleanField(default=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["name"]
+
+    def __str__(self):
+        return self.name
+
+
 class UserManager(BaseUserManager):
     """Manager for the email-based custom user model."""
 
@@ -70,6 +86,12 @@ class User(AbstractUser):
     )
     phone = models.CharField(max_length=32, blank=True)
     organization = models.CharField(max_length=150, blank=True)
+    organizations = models.ManyToManyField(
+        Organization,
+        through="OrganizationMembership",
+        related_name="members",
+        blank=True,
+    )
     is_verified = models.BooleanField(
         default=False,
         help_text=(
@@ -106,3 +128,27 @@ class User(AbstractUser):
 
     def __str__(self):
         return f"{self.email} ({self.get_role_display()})"
+
+
+class OrganizationMembership(models.Model):
+    """A user's explicit membership in a tenant organization."""
+
+    user = models.ForeignKey(
+        User, on_delete=models.CASCADE, related_name="organization_memberships"
+    )
+    organization = models.ForeignKey(
+        Organization, on_delete=models.PROTECT, related_name="memberships"
+    )
+    title = models.CharField(max_length=100, blank=True)
+    is_active = models.BooleanField(default=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["user", "organization"], name="accounts_unique_org_member"
+            )
+        ]
+
+    def __str__(self):
+        return f"{self.user.email} @ {self.organization.name}"

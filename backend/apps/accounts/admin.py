@@ -4,7 +4,21 @@ from django.contrib import admin
 from django.contrib.auth.admin import UserAdmin as BaseUserAdmin
 
 from .forms import UserChangeForm, UserCreationForm
-from .models import User
+from .models import Organization, OrganizationMembership, User
+
+
+@admin.register(Organization)
+class OrganizationAdmin(admin.ModelAdmin):
+    list_display = ("name", "fabric_msp_id", "is_active")
+    search_fields = ("name", "fabric_msp_id")
+    list_filter = ("is_active",)
+
+
+@admin.register(OrganizationMembership)
+class OrganizationMembershipAdmin(admin.ModelAdmin):
+    list_display = ("user", "organization", "title", "is_active")
+    search_fields = ("user__email", "organization__name")
+    list_filter = ("organization", "is_active")
 
 
 @admin.register(User)

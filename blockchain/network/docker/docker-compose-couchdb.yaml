@@ -9,8 +9,8 @@ services:
   couchdb_farmer:
     image: couchdb:3.4.2
     environment:
-      - COUCHDB_USER=admin
-      - COUCHDB_PASSWORD=adminpw
+      - COUCHDB_USER=${COUCHDB_USER:-admin}
+      - COUCHDB_PASSWORD=${COUCHDB_PASSWORD:?Set COUCHDB_PASSWORD in .env}
     ports:
       - "5984:5984"
     container_name: couchdb_farmer
@@ -20,8 +20,8 @@ services:
   couchdb_collectioncenter:
     image: couchdb:3.4.2
     environment:
-      - COUCHDB_USER=admin
-      - COUCHDB_PASSWORD=adminpw
+      - COUCHDB_USER=${COUCHDB_USER:-admin}
+      - COUCHDB_PASSWORD=${COUCHDB_PASSWORD:?Set COUCHDB_PASSWORD in .env}
     ports:
       - "6984:5984"
     container_name: couchdb_collectioncenter
@@ -31,8 +31,8 @@ services:
   couchdb_transporter:
     image: couchdb:3.4.2
     environment:
-      - COUCHDB_USER=admin
-      - COUCHDB_PASSWORD=adminpw
+      - COUCHDB_USER=${COUCHDB_USER:-admin}
+      - COUCHDB_PASSWORD=${COUCHDB_PASSWORD:?Set COUCHDB_PASSWORD in .env}
     ports:
       - "7984:5984"
     container_name: couchdb_transporter
@@ -42,8 +42,8 @@ services:
   couchdb_warehouse:
     image: couchdb:3.4.2
     environment:
-      - COUCHDB_USER=admin
-      - COUCHDB_PASSWORD=adminpw
+      - COUCHDB_USER=${COUCHDB_USER:-admin}
+      - COUCHDB_PASSWORD=${COUCHDB_PASSWORD:?Set COUCHDB_PASSWORD in .env}
     ports:
       - "8984:5984"
     container_name: couchdb_warehouse
@@ -53,8 +53,8 @@ services:
   couchdb_manufacturer:
     image: couchdb:3.4.2
     environment:
-      - COUCHDB_USER=admin
-      - COUCHDB_PASSWORD=adminpw
+      - COUCHDB_USER=${COUCHDB_USER:-admin}
+      - COUCHDB_PASSWORD=${COUCHDB_PASSWORD:?Set COUCHDB_PASSWORD in .env}
     ports:
       - "9984:5984"
     container_name: couchdb_manufacturer
@@ -64,8 +64,8 @@ services:
   couchdb_inspector:
     image: couchdb:3.4.2
     environment:
-      - COUCHDB_USER=admin
-      - COUCHDB_PASSWORD=adminpw
+      - COUCHDB_USER=${COUCHDB_USER:-admin}
+      - COUCHDB_PASSWORD=${COUCHDB_PASSWORD:?Set COUCHDB_PASSWORD in .env}
     ports:
       - "10984:5984"
     container_name: couchdb_inspector
@@ -75,8 +75,8 @@ services:
   couchdb_retailer:
     image: couchdb:3.4.2
     environment:
-      - COUCHDB_USER=admin
-      - COUCHDB_PASSWORD=adminpw
+      - COUCHDB_USER=${COUCHDB_USER:-admin}
+      - COUCHDB_PASSWORD=${COUCHDB_PASSWORD:?Set COUCHDB_PASSWORD in .env}
     ports:
       - "11984:5984"
     container_name: couchdb_retailer
@@ -86,8 +86,8 @@ services:
   couchdb_consumer:
     image: couchdb:3.4.2
     environment:
-      - COUCHDB_USER=admin
-      - COUCHDB_PASSWORD=adminpw
+      - COUCHDB_USER=${COUCHDB_USER:-admin}
+      - COUCHDB_PASSWORD=${COUCHDB_PASSWORD:?Set COUCHDB_PASSWORD in .env}
     ports:
       - "12984:5984"
     container_name: couchdb_consumer

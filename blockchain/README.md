@@ -1,31 +1,36 @@
 # Fabric development setup
 
 The repository contains a Fabric 3.1 development topology, Go chaincode, and
-the Gateway bridge. The checked-in topology is not production-ready: it uses a
-single orderer, a single farmer Gateway identity, local CouchDB credentials,
-and it does not automate channel creation/join or chaincode lifecycle approval.
+the Gateway bridge. The topology is a local development network, not production
+HA. It uses one orderer and currently configures one farmer Gateway identity.
+Network bootstrap is scripted; multi-user identity provisioning and live
+integration still require configuration and review.
 
 ## Prerequisites
 
 - Docker Engine with Docker Compose v2
 - Fabric 3.1.5 binaries: `cryptogen`, `configtxgen`, and `peer`
+- `osnadmin`, OpenSSL, and a client TLS certificate/key trusted by the orderer admin endpoint
 - Go 1.22 or newer for chaincode/Gateway development
 - Backend environment configured from the root `.env.example`
 
-Copy `.env.example` to `.env` at the repository root and set a non-empty
-`FABRIC_GATEWAY_TOKEN`. Keep `FABRIC_MODE=disabled` while generating and
-starting the network.
+Copy `.env.example` to `.env` at the repository root and set a non-empty,
+random `FABRIC_GATEWAY_TOKEN` and `COUCHDB_PASSWORD`. Keep
+`FABRIC_MODE=disabled` while generating and starting the network.
 
 ## Generate local identities and channel configuration
 
-From the repository root in PowerShell:
+The PowerShell bootstrap script generates identities and the channel block,
+starts the network, joins the orderer and peers, and packages, installs,
+approves, and commits the chaincode. Provision a unique admin client TLS
+certificate/key trusted by the orderer admin endpoint and set
+`FABRIC_ADMIN_TLS_CERT` and `FABRIC_ADMIN_TLS_KEY`. Also set
+`FABRIC_CORE_CFG_PATH` to the Fabric binaries configuration directory that
+contains `core.yaml`.
 
 ```powershell
 Set-Location blockchain/network
-cryptogen generate --config=crypto-config.yaml --output=crypto-config
-New-Item -ItemType Directory -Force channel-artifacts | Out-Null
-$env:FABRIC_CFG_PATH = (Get-Location).Path
-configtxgen -profile AgroVaaniChannelProfile -channelID agrovaani-channel -outputBlock channel-artifacts/agrovaani-channel.block
+./bootstrap.ps1
 ```
 
 Keep `crypto-config/` and generated channel artifacts out of source control.
@@ -34,28 +39,27 @@ The Gateway expects the `User1` farmer enrollment produced by `cryptogen`.
 ## Start the local containers
 
 The root Compose file creates the shared `agrovaani_net` network. Start its
-database and backend first; Fabric mode is disabled by default:
+database and backend first; Fabric mode is disabled by default. Then run the
+bootstrap script from the network directory; it starts the Fabric containers:
 
 ```powershell
 Set-Location ../..
 docker compose up -d db backend
-Set-Location blockchain/network/docker
-docker compose --env-file ../../../.env -f docker-compose-couchdb.yaml -f docker-compose-network.yaml up -d
+Set-Location blockchain/network
+./bootstrap.ps1
 ```
 
 The Go Gateway validates the peer TLS root and server name, stores observed
 transaction outcomes in a Docker volume, and queries QSCC when a status is
-missing or unresolved. For local use, the Compose default
-Gateway token is `local-fabric-gateway-token`; set a different value in the
-root `.env` before starting both the backend and the Fabric Compose files if
-you change it.
+missing or unresolved. A chaincode event listener persists committed events
+and posts an authenticated callback to the backend. Compose requires
+`FABRIC_GATEWAY_TOKEN` and `COUCHDB_PASSWORD` from the root `.env`; replace the
+example values before use.
 
-The container start is not yet a usable channel. Before setting
-`FABRIC_MODE=enabled`, an operator must create/join `agrovaani-channel`, install
-and approve the chaincode on the participating peers, and confirm the Gateway
-health endpoint. Then set `FABRIC_MODE=enabled` in `.env` and recreate the
-backend with `docker compose up -d backend`. Those lifecycle operations are
-not currently scripted or validated from a clean checkout.
+The bootstrap script has not yet been validated against a clean checkout in
+this environment. Confirm peer/orderer health and that the Gateway health
+endpoint responds before setting `FABRIC_MODE=enabled` and recreating the
+backend with `docker compose up -d backend`.
 
 ## Gateway contract
 
@@ -63,3 +67,15 @@ See [`CONTRACT.md`](CONTRACT.md) for request schemas, chaincode methods, roles,
 transaction statuses, and the limits of the current identity and reconciliation
 model. Only a Gateway response with `status: COMMITTED` is commit evidence;
 `PENDING`, `INVALID`, and `UNKNOWN` must remain non-verified.
+
+The backend exposes its versioned REST contract at
+`GET /api/v1/openapi.yaml`. To periodically retry saved intents and query
+known transaction IDs, run `python manage.py reconcile_fabric_transactions`
+from the backend directory (or schedule that management command in the
+deployment). It preserves unresolved states when Fabric is unavailable.
+
+Batch, milestone, and inspection API writes create durable backend transaction
+intents. The Gateway listens for committed chaincode events and calls the
+backend's authenticated internal commit route. Network-disabled or uncertain
+submissions remain `UNKNOWN` until reconciled; an existing transaction ID is
+queried before any retry, so the backend does not blindly submit a duplicate.

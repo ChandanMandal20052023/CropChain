@@ -187,6 +187,14 @@ type RecordRetailSaleInput struct {
 	SaleDate  string  `json:"saleDate"`
 }
 
+// RecordMilestoneInput is the common API projection for a traceability event.
+type RecordMilestoneInput struct {
+	TxKey     string                 `json:"txKey"`
+	BatchID   string                 `json:"batchId"`
+	EventType string                 `json:"eventType"`
+	Data      map[string]interface{} `json:"data"`
+}
+
 // LineageProvenance is the comprehensive DAG backward traversal output for consumer QR scans.
 type LineageProvenance struct {
 	TargetBatch  *Batch         `json:"targetBatch"`

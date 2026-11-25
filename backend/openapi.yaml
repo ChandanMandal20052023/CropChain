@@ -1,0 +1,260 @@
+openapi: 3.1.0
+info:
+  title: CropChain API
+  version: 1.0.0
+  description: |
+    Versioned REST contract for CropChain. All paths are relative to /api/v1.
+    Errors use DRF validation objects or a `detail` string. Fabric status is
+    independent of business event status; only COMMITTED is ledger evidence.
+servers:
+  - url: http://localhost:8000/api/v1
+security:
+  - bearerAuth: []
+paths:
+  /auth/register/:
+    post:
+      security: []
+      summary: Register a consumer or supply-chain account
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, password, password_confirm]
+              properties:
+                email: {type: string, format: email}
+                password: {type: string, format: password}
+                password_confirm: {type: string, format: password}
+                role: {type: string, enum: [farmer, supplier, warehouse, transporter, processor, inspector, retailer, consumer]}
+                first_name: {type: string}
+                last_name: {type: string}
+                phone: {type: string}
+                organization: {type: string, description: Legacy profile label; does not grant tenant membership.}
+      responses:
+        '201': {description: Registered account}
+        '400': {$ref: '#/components/responses/ValidationError'}
+  /auth/login/:
+    post:
+      security: []
+      summary: Obtain JWT access and refresh tokens
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, password]
+              properties:
+                email: {type: string, format: email}
+                password: {type: string, format: password}
+      responses:
+        '200': {description: Token pair and user profile}
+        '401': {description: Invalid credentials}
+  /auth/refresh/:
+    post:
+      security: []
+      summary: Refresh an access token
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [refresh]
+              properties:
+                refresh: {type: string}
+      responses:
+        '200': {description: New access token}
+        '401': {description: Invalid or expired refresh token}
+  /auth/logout/:
+    post:
+      summary: Blacklist a refresh token
+      responses:
+        '204': {description: Token revoked}
+        '400': {description: Missing or invalid refresh token}
+  /auth/me/:
+    get: {summary: Read the authenticated profile, responses: {'200': {description: Profile}}}
+    patch: {summary: Update the authenticated profile, responses: {'200': {description: Updated profile}, '400': {$ref: '#/components/responses/ValidationError'}}}
+  /auth/change-password/:
+    post: {summary: Change the authenticated account password, responses: {'200': {description: Password changed}, '400': {$ref: '#/components/responses/ValidationError'}}}
+  /auth/roles/:
+    get:
+      security: []
+      summary: List assignable account roles
+      responses: {'200': {description: Role values and self-assignment flags}}
+  /users/:
+    get: {summary: List users as administrator, responses: {'200': {description: User list}, '403': {description: Administrator required}}}
+    post: {summary: Create a user as administrator, responses: {'201': {description: Created user}, '403': {description: Administrator required}}}
+  /users/{id}/:
+    parameters: [{$ref: '#/components/parameters/IntegerId'}]
+    get: {summary: Read a user as administrator, responses: {'200': {description: User}}}
+    patch: {summary: Update a user as administrator, responses: {'200': {description: Updated user}}}
+    delete: {summary: Deactivate a user, responses: {'204': {description: User deactivated}}}
+  /farms/:
+    get:
+      summary: List farms visible to the caller
+      responses:
+        '200': {description: Scoped farm list}
+    post:
+      summary: Create a farm as a verified farmer
+      responses:
+        '201': {description: Created farm}
+        '400': {$ref: '#/components/responses/ValidationError'}
+  /farms/{id}/:
+    parameters: [{$ref: '#/components/parameters/IntegerId'}]
+    get: {summary: Read a visible farm, responses: {'200': {description: Farm}, '404': {description: Not found}}}
+    patch: {summary: Update an owned farm, responses: {'200': {description: Farm}, '403': {description: Forbidden}}}
+    delete: {summary: Deactivate or delete an eligible farm, responses: {'204': {description: Deleted}}}
+  /batches/:
+    get: {summary: List batches visible to the caller, responses: {'200': {description: Scoped batch list}}}
+    post: {summary: Create a batch on an owned farm, responses: {'201': {description: Created batch}, '400': {$ref: '#/components/responses/ValidationError'}}}
+  /batches/{id}/:
+    parameters: [{$ref: '#/components/parameters/IntegerId'}]
+    get: {summary: Read a visible batch, responses: {'200': {description: Batch}, '404': {description: Not found}}}
+    patch: {summary: Update a batch, responses: {'200': {description: Batch}, '403': {description: Forbidden}}}
+    delete: {summary: Delete an eligible draft batch, responses: {'204': {description: Deleted}}}
+  /batches/{batch_code}/events/:
+    parameters: [{$ref: '#/components/parameters/BatchCode'}]
+    get: {summary: List batch milestones, responses: {'200': {description: Ordered event list}}}
+    post:
+      summary: Record a milestone and submit its ledger intent
+      description: A 201 response confirms database storage only. Inspect blockchain_status and blockchain_tx_id; only COMMITTED is ledger evidence.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/MilestoneCreate'}
+      responses:
+        '201': {description: Stored event and current ledger state}
+        '400': {$ref: '#/components/responses/ValidationError'}
+        '403': {description: Role or tenant access denied}
+  /events/{event_id}/submit/:
+    parameters: [{$ref: '#/components/parameters/IntegerEventId'}]
+    post:
+      summary: Retry anchoring a saved milestone
+      description: Only the event actor or an administrator may retry. Existing transaction IDs are reconciled before another submission.
+      responses:
+        '202': {description: Current transaction result}
+        '403': {description: Forbidden}
+  /transactions/:
+    post:
+      summary: Submit a batch creation transaction
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [batch_code]
+              properties:
+                batch_code: {type: string}
+                idempotency_key: {type: string, maxLength: 128}
+      responses:
+        '202': {description: Transaction intent and status}
+        '503': {description: Fabric submission unavailable or failed}
+  /transactions/{tx_id}/:
+    parameters: [{$ref: '#/components/parameters/TransactionId'}]
+    get:
+      summary: Read transaction status
+      parameters:
+        - in: query
+          name: reconcile
+          schema: {type: boolean}
+          description: Query Fabric/Gateway before returning the status.
+      responses:
+        '200': {description: Transaction status; only COMMITTED is proof of ledger commit}
+        '404': {description: Not found or not visible}
+  /batches/{batch_code}/history/:
+    parameters: [{$ref: '#/components/parameters/BatchCode'}]
+    get:
+      summary: Read ledger events and lineage
+      responses:
+        '200': {description: Fabric history}
+        '503': {description: Ledger unavailable}
+  /public/track/{batch_code}/:
+    security: []
+    parameters: [{$ref: '#/components/parameters/BatchCode'}]
+    get:
+      summary: Read the allow-listed public batch passport
+      responses:
+        '200': {description: Public tracking details}
+        '404': {description: Public batch not found}
+  /audit/:
+    get: {summary: Search audit records as administrator, responses: {'200': {description: Audit records}}}
+  /audit/{request_id}/:
+    parameters:
+      - in: path
+        name: request_id
+        required: true
+        schema: {type: string}
+    get: {summary: Find audit entries by request ID, responses: {'200': {description: Matching entries}, '404': {description: No entries}}}
+  /batches/{batch_code}/certificates/:
+    parameters: [{$ref: '#/components/parameters/BatchCode'}]
+    get: {summary: List certificates, responses: {'200': {description: Certificate list}}}
+    post: {summary: Upload a certificate, responses: {'201': {description: Certificate metadata}, '400': {$ref: '#/components/responses/ValidationError'}}}
+  /batches/{batch_code}/inspections/:
+    parameters: [{$ref: '#/components/parameters/BatchCode'}]
+    get: {summary: List inspections visible to the caller, responses: {'200': {description: Inspection list}}}
+    post:
+      summary: Record a structured inspection as a verified inspector
+      description: Creates a DB inspection record and submits the RecordInspection chaincode transaction. Only COMMITTED is ledger evidence.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [inspection_type, result]
+              properties:
+                inspection_type: {type: string, maxLength: 120}
+                result: {type: string, enum: [PASSED, FAILED, CONDITIONAL]}
+                evidence_hash: {type: string, pattern: '^[a-fA-F0-9]{64}$'}
+                details: {type: string}
+      responses:
+        '201': {description: Saved inspection and ledger status}
+        '403': {description: Verified inspector role required}
+  /certificates/{id}/verify/:
+    parameters: [{$ref: '#/components/parameters/IntegerId'}]
+    post: {summary: Verify stored certificate content hash, responses: {'200': {description: Verification result}}}
+  /inspections/{inspection_id}/submit/:
+    parameters: [{$ref: '#/components/parameters/IntegerInspectionId'}]
+    post: {summary: Retry a saved inspection Fabric intent, responses: {'202': {description: Current transaction status}, '403': {description: Forbidden}}}
+  /certificates/{id}/file/:
+    parameters: [{$ref: '#/components/parameters/IntegerId'}]
+    get: {summary: Download a visible certificate file, responses: {'200': {description: Certificate file bytes}}}
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  parameters:
+    IntegerId: {in: path, name: id, required: true, schema: {type: integer}}
+    IntegerEventId: {in: path, name: event_id, required: true, schema: {type: integer}}
+    IntegerInspectionId: {in: path, name: inspection_id, required: true, schema: {type: integer}}
+    BatchCode: {in: path, name: batch_code, required: true, schema: {type: string}}
+    TransactionId: {in: path, name: tx_id, required: true, schema: {type: string}}
+  schemas:
+    MilestoneCreate:
+      type: object
+      required: [event_type]
+      properties:
+        event_type: {type: string, enum: [harvested, collection_center_received, inspection_completed, warehouse_received, storage_checkpoint, processing_started, processing_completed, dispatched, delivered, retail_availability]}
+        occurred_at: {type: string, format: date-time}
+        quantity: {type: number, exclusiveMinimum: 0}
+        unit: {type: string, enum: [kg, tonne, bag, crate, litre, piece]}
+        notes: {type: string}
+        metadata: {type: object}
+    ValidationError:
+      oneOf:
+        - type: object
+          properties: {detail: {type: string}}
+        - type: object
+          additionalProperties: {type: array, items: {type: string}}
+  responses:
+    ValidationError:
+      description: Request validation failed
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/ValidationError'}

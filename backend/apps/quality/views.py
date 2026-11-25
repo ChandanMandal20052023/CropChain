@@ -10,7 +10,7 @@ from django.http import FileResponse, Http404
 from django.shortcuts import get_object_or_404
 from rest_framework import generics, status
 from rest_framework.exceptions import PermissionDenied
-from rest_framework.permissions import IsAuthenticated
+from rest_framework.permissions import SAFE_METHODS, IsAuthenticated
 from rest_framework.parsers import FormParser, JSONParser, MultiPartParser
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -20,13 +20,19 @@ from apps.access import (
     can_view_all_records,
     can_view_batch,
     is_verified_inspector,
+    visible_batches,
 )
-from apps.accounts.permissions import IsVerified
+from apps.accounts.permissions import IsVerified, role_required
 from apps.audit.models import AuditLog
 from apps.batches.models import Batch
 
-from .models import Certificate
-from .serializers import CertificateCreateSerializer, CertificateSerializer
+from .models import Certificate, QualityInspection
+from .serializers import (
+    CertificateCreateSerializer,
+    CertificateSerializer,
+    QualityInspectionCreateSerializer,
+    QualityInspectionSerializer,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -38,9 +44,7 @@ def visible_certificates(user):
         return queryset
     return queryset.filter(
         Q(issued_by=user)
-        | Q(batch__created_by=user)
-        | Q(batch__farm__owner=user)
-        | Q(batch__events__actor=user)
+        | Q(batch__in=visible_batches(user))
     ).distinct()
 
 
@@ -232,4 +236,76 @@ class CertificateVerifyView(APIView):
                 "status": cert.get_status_display(),
             },
             status=status.HTTP_200_OK,
+        )
+
+
+class BatchInspectionListCreate(generics.ListCreateAPIView):
+    """List scoped inspection reports or record one as a verified inspector."""
+
+    pagination_class = None
+
+    def get_permissions(self):
+        if self.request.method in SAFE_METHODS:
+            return [IsAuthenticated()]
+        return [IsAuthenticated(), IsVerified(), role_required("inspector", "admin")()]
+
+    def get_batch(self):
+        batch = get_object_or_404(
+            Batch.objects.select_related("farm", "created_by"),
+            batch_code=self.kwargs["batch_code"],
+        )
+        if not can_view_batch(self.request.user, batch):
+            raise Http404
+        return batch
+
+    def get_queryset(self):
+        return QualityInspection.objects.filter(batch=self.get_batch()).select_related(
+            "batch", "inspector"
+        )
+
+    def get_serializer_class(self):
+        if self.request.method == "POST":
+            return QualityInspectionCreateSerializer
+        return QualityInspectionSerializer
+
+    def create(self, request, *args, **kwargs):
+        batch = self.get_batch()
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        inspection = serializer.save(batch=batch, inspector=request.user)
+
+        from apps.blockchain.service import submit_quality_inspection
+
+        submit_quality_inspection(inspection)
+        inspection.refresh_from_db()
+        return Response(
+            QualityInspectionSerializer(inspection).data,
+            status=status.HTTP_201_CREATED,
+        )
+
+
+class QualityInspectionSubmitView(APIView):
+    """Retry a saved inspection intent without accepting a caller identity."""
+
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request, inspection_id):
+        inspection = get_object_or_404(
+            QualityInspection.objects.select_related("batch", "inspector"),
+            pk=inspection_id,
+        )
+        if not (request.user.is_admin_role or inspection.inspector_id == request.user.pk):
+            raise PermissionDenied("Only the inspector or an administrator may retry it.")
+        from apps.blockchain.service import submit_quality_inspection
+
+        tx = submit_quality_inspection(inspection)
+        inspection.refresh_from_db()
+        return Response(
+            {
+                "inspection_id": inspection.pk,
+                "tx_id": tx.tx_id,
+                "status": tx.status,
+                "blockchain_status": inspection.blockchain_status,
+            },
+            status=status.HTTP_202_ACCEPTED,
         )
