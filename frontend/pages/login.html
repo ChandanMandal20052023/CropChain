@@ -20,7 +20,7 @@
       <h1 style="font-size: 28px; margin: 16px 0 4px;">Sign in</h1>
       <p style="color: var(--mute); margin: 0 0 24px;">Access your authorized supply chain dashboard.</p>
 
-      <form id="loginForm">
+      <form id="loginForm" method="post">
         <div>
           <label for="email">Email Address</label>
           <input 
@@ -35,19 +35,31 @@
 
         <div>
           <label for="password">Password</label>
-          <input 
-            id="password" 
-            name="password" 
-            type="password" 
-            placeholder="••••••••" 
-            required 
-            autocomplete="current-password"
-          >
+          <div class="password-field">
+            <input 
+              id="password" 
+              name="password" 
+              type="password" 
+              placeholder="••••••••" 
+              required 
+              autocomplete="current-password"
+            >
+            <button type="button" class="password-toggle" id="togglePassword" aria-label="Toggle password visibility">👁️</button>
+          </div>
         </div>
 
         <button type="submit" class="btn btn-primary" style="width: 100%; margin-top: 24px;">Sign In</button>
         <div id="err" class="err hidden" role="alert"></div>
       </form>
+
+      <section id="personaLogin" class="hidden" aria-label="Development persona accounts" style="margin-top:20px;padding:16px;background:var(--mint);border-radius:12px;border:1px solid rgba(62,155,79,0.2)">
+        <label for="personaSelect" style="margin-top:0;color:var(--forest);font-size:13px;font-weight:600">Quick Demo Account (Local & Demo)</label>
+        <div style="display:flex;gap:8px;margin-top:8px">
+          <select id="personaSelect" style="flex:1;min-width:0"></select>
+          <button id="usePersona" type="button" class="btn btn-secondary">Fill</button>
+        </div>
+        <small style="display:block;margin-top:8px;color:var(--mute)">Seed accounts with <code>py manage.py seed_personas</code> from the backend folder.</small>
+      </section>
 
       <div style="margin-top: 24px; text-align: center; font-size: 14px; color: var(--mute);">
         <span>New to CropChain? </span>
@@ -60,6 +72,13 @@
     </div>
   </div>
 
+  <script>
+    // ES modules are blocked on file:// pages. Move direct file opens to the
+    // local frontend server before the form can submit credentials in a URL.
+    if (window.location.protocol === 'file:') {
+      window.location.replace('http://127.0.0.1:8080/pages/login.html');
+    }
+  </script>
   <script type="module" src="../assets/js/login.js"></script>
 </body>
 </html>

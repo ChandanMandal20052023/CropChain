@@ -16,7 +16,7 @@
       <h1 style="font-size:28px;margin:16px 0 4px">Create your account</h1>
       <p style="color:var(--mute);margin:0 0 24px">Join CropChain to trace products or participate in the supply chain.</p>
 
-      <form id="signupForm">
+      <form id="signupForm" method="post">
         <div class="grid2">
           <div><label for="firstName">First name</label><input id="firstName" name="first_name" autocomplete="given-name"></div>
           <div><label for="lastName">Last name</label><input id="lastName" name="last_name" autocomplete="family-name"></div>
@@ -30,8 +30,21 @@
             <option value="retailer">Distribution</option>
           </select></div>
           <div><label for="organization">Organization</label><input id="organization" name="organization" autocomplete="organization"></div>
-          <div><label for="signupPassword">Password *</label><input id="signupPassword" name="password" type="password" required minlength="8" autocomplete="new-password"></div>
-          <div><label for="passwordConfirm">Confirm password *</label><input id="passwordConfirm" name="password_confirm" type="password" required minlength="8" autocomplete="new-password"></div>
+          <div>
+            <label for="signupPassword">Password *</label>
+            <div class="password-field">
+              <input id="signupPassword" name="password" type="password" required minlength="8" autocomplete="new-password" placeholder="At least 8 characters">
+              <button type="button" class="password-toggle toggle-signup-pass" data-target="signupPassword" aria-label="Toggle password">👁️</button>
+            </div>
+          </div>
+          <div>
+            <label for="passwordConfirm">Confirm password *</label>
+            <div class="password-field">
+              <input id="passwordConfirm" name="password_confirm" type="password" required minlength="8" autocomplete="new-password" placeholder="Re-enter password">
+              <button type="button" class="password-toggle toggle-signup-pass" data-target="passwordConfirm" aria-label="Toggle password">👁️</button>
+            </div>
+            <small id="passwordMatchHint" style="font-size:12px;margin-top:4px;display:block"></small>
+          </div>
         </div>
         <p style="font-size:13px;color:var(--mute);margin:12px 0 0">Supply-chain roles require administrator verification before operational features are enabled.</p>
         <button type="submit" class="btn btn-primary" style="width:100%;margin-top:20px">Create account</button>
@@ -44,6 +57,13 @@
       </div>
     </div>
   </div>
+  <script>
+    // ES modules are blocked on file:// pages. Move direct file opens to the
+    // local frontend server before the form can submit credentials in a URL.
+    if (window.location.protocol === 'file:') {
+      window.location.replace('http://127.0.0.1:8080/pages/signup.html');
+    }
+  </script>
   <script type="module" src="../assets/js/signup.js"></script>
 </body>
 </html>

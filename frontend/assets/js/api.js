@@ -105,6 +105,18 @@ const DEMO = {
   }
 };
 
+const DEMO_PERSONAS = {
+  admin: ['Administrator', 'admin', 'CropChain Demo Admin'],
+  farmer: ['Farmer', 'farmer', 'Green Valley Farm'],
+  supplier: ['Collection Center', 'supplier', 'Central Collection Center'],
+  warehouse: ['Warehouse', 'warehouse', 'Northside Warehouse'],
+  transporter: ['Transporter', 'transporter', 'Harvest Logistics'],
+  processor: ['Processing Unit', 'processor', 'Harvest Foods'],
+  inspector: ['Quality Inspector', 'inspector', 'CropChain Quality Lab'],
+  retailer: ['Distribution', 'retailer', 'Fresh Market'],
+  consumer: ['Consumer', 'consumer', '']
+};
+
 export class ApiError extends Error {
   constructor(message, status = 0, body = null) {
     super(message);
@@ -216,11 +228,22 @@ function simulateDemo(path, method, body) {
     setTimeout(() => {
       // Authentication
       if (path.startsWith('/auth/login')) {
+        const email = String(body?.email || 'farmer@cropchain.example.com').trim().toLowerCase();
+        const [roleLabel, role, organization] = DEMO_PERSONAS[email.split('@')[0]] || DEMO_PERSONAS.farmer;
+        const user = {
+          ...DEMO.me,
+          email,
+          name: `${roleLabel} Demo`,
+          role,
+          role_label: roleLabel,
+          organization,
+          is_verified: true
+        };
         return resolve({
           access: 'demo-jwt-access-token',
           refresh: 'demo-jwt-refresh-token',
           token: 'demo-jwt-access-token',
-          user: DEMO.me
+          user
         });
       }
       if (path.startsWith('/auth/register')) {

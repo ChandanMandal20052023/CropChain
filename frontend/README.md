@@ -42,6 +42,30 @@ python -m http.server 8080
 
 Open **`http://localhost:8080`** in your browser.
 
+On Windows, you can also double-click [`start-frontend.bat`](start-frontend.bat)
+to start the server. Keep its console window open while using CropChain, then
+open **`http://127.0.0.1:8080/pages/signup.html`** or
+**`http://localhost:8080/pages/login.html`** for the account pages; do not open
+their HTML files directly from File Explorer (`file://`), because browsers block
+the ES module scripts there. If you do open an auth page from File Explorer,
+it redirects to the local HTTP URL automatically (the server must be running).
+
+Login and registration also require the Django API to be running at
+`http://127.0.0.1:8000`. Install backend dependencies with
+`py -m pip install -r backend/requirements.txt`, then double-click
+[`../backend/start-backend.bat`](../backend/start-backend.bat) to apply database
+migrations, seed the personas, and start the API. Keep both server windows open while using login
+and signup. If you prefer the command line, run `py manage.py migrate` and
+`py manage.py runserver 127.0.0.1:8000` from the `backend/` directory.
+
+For local dashboard demos, seed one verified account for each persona after
+migrations with `py manage.py seed_personas` from `backend/`. The local login
+page shows a persona picker that fills in the matching account. The default
+shared password is `CropChainDemo!2026`; override it with
+`py manage.py seed_personas --password "your-local-demo-password"`. These
+accounts are only available when Django `DEBUG=True` and should never be seeded
+in production.
+
 ---
 
 ## ⚙️ Configuration & Backend Integration

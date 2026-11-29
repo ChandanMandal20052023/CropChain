@@ -123,6 +123,46 @@ a {
   color: var(--white);
 }
 
+.btn-secondary {
+  background: var(--forest);
+  color: var(--white);
+  padding: 10px 18px;
+  font-size: 14px;
+}
+
+.btn-secondary:hover {
+  background: #0d281b;
+}
+
+.btn-copy {
+  background: var(--white);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 4px 10px;
+  font-size: 12px;
+  font-family: inherit;
+  font-weight: 500;
+  cursor: pointer;
+  color: var(--forest);
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  transition: all 0.15s ease;
+  vertical-align: middle;
+}
+
+.btn-copy:hover {
+  background: var(--mint);
+  border-color: var(--green);
+  color: var(--forest);
+}
+
+.btn-copy.copied {
+  background: var(--green);
+  color: var(--white);
+  border-color: var(--green);
+}
+
 .btn-pill {
   background: var(--forest);
   color: var(--white);
@@ -513,6 +553,188 @@ tbody tr:hover {
 
 .hidden {
   display: none !important;
+}
+
+/* Role Badges */
+.role-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+
+.role-badge.role-farmer { background: #E8F5E9; color: #2E7D32; }
+.role-badge.role-admin { background: #EDE7F6; color: #512DA8; }
+.role-badge.role-inspector { background: #E0F2F1; color: #00695C; }
+.role-badge.role-warehouse { background: #FFF3E0; color: #E65100; }
+.role-badge.role-transporter { background: #E1F5FE; color: #0277BD; }
+.role-badge.role-processor { background: #FCE4EC; color: #C2185B; }
+.role-badge.role-retailer { background: #F3E5F5; color: #7B1FA2; }
+.role-badge.role-supplier { background: #FFF8E1; color: #F57F17; }
+.role-badge.role-consumer { background: var(--mint); color: var(--forest); }
+
+/* Table Toolbar (Search & Filter) */
+.table-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: center;
+  margin-bottom: 18px;
+}
+
+.search-box {
+  position: relative;
+  flex: 1;
+  min-width: 200px;
+}
+
+.search-box input {
+  padding-left: 36px;
+  padding-top: 10px;
+  padding-bottom: 10px;
+  font-size: 14px;
+}
+
+.search-box .search-icon {
+  position: absolute;
+  left: 12px;
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--mute);
+  font-size: 14px;
+  pointer-events: none;
+}
+
+.filter-select {
+  width: auto;
+  min-width: 140px;
+  padding: 10px 14px;
+  font-size: 14px;
+}
+
+/* Password Toggle Field */
+.password-field {
+  position: relative;
+}
+
+.password-field input {
+  padding-right: 44px;
+}
+
+.password-toggle {
+  position: absolute;
+  right: 10px;
+  top: 50%;
+  transform: translateY(-50%);
+  background: transparent;
+  border: none;
+  cursor: pointer;
+  color: var(--mute);
+  font-size: 16px;
+  padding: 6px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 6px;
+  transition: color 0.15s ease;
+}
+
+.password-toggle:hover {
+  color: var(--forest);
+}
+
+/* Quick Sample Chips */
+.sample-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  margin-top: 12px;
+  font-size: 13px;
+  color: var(--mute);
+}
+
+.sample-chip {
+  background: var(--mint);
+  color: var(--forest);
+  border: 1px solid rgba(62, 155, 79, 0.3);
+  border-radius: 999px;
+  padding: 4px 12px;
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 500;
+  transition: all 0.15s ease;
+  font-family: monospace;
+}
+
+.sample-chip:hover {
+  background: var(--green);
+  color: var(--white);
+  border-color: var(--green);
+}
+
+/* Details Card */
+.details-card {
+  background: #fdfbf7;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 20px;
+  margin-bottom: 20px;
+}
+
+.details-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 16px;
+  margin-top: 14px;
+}
+
+.details-item small {
+  display: block;
+  color: var(--mute);
+  font-size: 12px;
+  margin-bottom: 2px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.details-item b {
+  font-size: 14px;
+  color: var(--ink);
+}
+
+/* Toast Notifications */
+.toast {
+  position: fixed;
+  bottom: 24px;
+  right: 24px;
+  background: var(--forest);
+  color: var(--white);
+  padding: 12px 20px;
+  border-radius: 10px;
+  box-shadow: 0 10px 25px rgba(0, 0, 0, 0.2);
+  font-size: 14px;
+  font-weight: 500;
+  z-index: 9999;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  animation: toastSlideUp 0.25s ease;
+}
+
+@keyframes toastSlideUp {
+  from {
+    transform: translateY(100%);
+    opacity: 0;
+  }
+  to {
+    transform: translateY(0);
+    opacity: 1;
+  }
 }
 
 /* Responsive Media Queries */

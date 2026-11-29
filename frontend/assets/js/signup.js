@@ -31,6 +31,44 @@ async function loadRoles() {
   roleSelect.disabled = false;
 }
 
+// Live password match feedback
+const passInput = document.getElementById('signupPassword');
+const confirmInput = document.getElementById('passwordConfirm');
+const matchHint = document.getElementById('passwordMatchHint');
+
+function checkPasswordMatch() {
+  if (!confirmInput.value) {
+    if (matchHint) matchHint.textContent = '';
+    return;
+  }
+  if (passInput.value === confirmInput.value) {
+    if (matchHint) {
+      matchHint.textContent = '✓ Passwords match';
+      matchHint.style.color = 'var(--green)';
+    }
+  } else {
+    if (matchHint) {
+      matchHint.textContent = '✗ Passwords do not match';
+      matchHint.style.color = 'var(--bad)';
+    }
+  }
+}
+
+passInput?.addEventListener('input', checkPasswordMatch);
+confirmInput?.addEventListener('input', checkPasswordMatch);
+
+// Password visibility toggles
+document.querySelectorAll('.toggle-signup-pass').forEach(btn => {
+  btn.addEventListener('click', () => {
+    const targetId = btn.dataset.target;
+    const input = document.getElementById(targetId);
+    if (!input) return;
+    const isPass = input.type === 'password';
+    input.type = isPass ? 'text' : 'password';
+    btn.textContent = isPass ? '🔒' : '👁️';
+  });
+});
+
 form?.addEventListener('submit', async event => {
   event.preventDefault();
   errorBox.classList.add('hidden');

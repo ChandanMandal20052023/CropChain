@@ -5,7 +5,10 @@ import secrets
 from io import BytesIO
 from urllib.parse import urlencode
 
-import qrcode
+try:
+    import qrcode
+except ImportError:
+    qrcode = None
 from django.conf import settings
 from django.db import IntegrityError
 from django.http import HttpResponse
@@ -190,6 +193,11 @@ class BatchPublicQRView(APIView):
             "http://127.0.0.1:8080/pages/track.html",
         )
         target = f"{base_url}?{urlencode({'batch': batch_code})}"
+        if qrcode is None:
+            return Response(
+                {"detail": "qrcode library is not installed in the environment."},
+                status=status.HTTP_503_SERVICE_UNAVAILABLE,
+            )
         output = BytesIO()
         qrcode.make(target).save(output, format="PNG")
         response = HttpResponse(output.getvalue(), content_type="image/png")
