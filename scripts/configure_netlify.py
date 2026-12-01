@@ -5,7 +5,7 @@ from pathlib import Path
 
 api_base = os.environ.get("CROPCHAIN_API_BASE", "").strip().rstrip("/")
 if not api_base:
-    raise SystemExit("Set Netlify CROPCHAIN_API_BASE to your Render API URL plus /api/v1")
+    raise SystemExit("Set Netlify CROPCHAIN_API_BASE to your HTTPS backend URL plus /api/v1")
 if not api_base.startswith("https://"):
     raise SystemExit("CROPCHAIN_API_BASE must use HTTPS")
 

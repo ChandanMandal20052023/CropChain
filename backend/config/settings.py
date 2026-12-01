@@ -133,9 +133,9 @@ if DB_ENGINE in {"mysql", "mariadb"}:
     DATABASES = {
         "default": {
             "ENGINE": "django.db.backends.mysql",
-            "NAME": env("DB_NAME", "cropchain"),
-            "USER": env("DB_USER", ""),
-            "PASSWORD": env("DB_PASSWORD", ""),
+            "NAME": env("DB_NAME", env("MYSQL_DATABASE", "cropchain")),
+            "USER": env("DB_USER", env("MYSQL_USER", "")),
+            "PASSWORD": env("DB_PASSWORD", env("MYSQL_PASSWORD", "")),
             "HOST": env("DB_HOST", "127.0.0.1"),
             "PORT": env("DB_PORT", "3306"),
             "OPTIONS": {"charset": "utf8mb4"},
