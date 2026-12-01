@@ -1,0 +1,29 @@
+services:
+  - type: web
+    name: cropchain-api
+    runtime: python
+    rootDir: backend
+    buildCommand: pip install -r requirements.txt && python manage.py collectstatic --no-input
+    startCommand: python manage.py migrate --no-input && gunicorn config.wsgi:application --bind 0.0.0.0:$PORT
+    healthCheckPath: /api/v1/openapi.yaml
+    disk:
+      name: cropchain-data
+      mountPath: /var/data
+      sizeGB: 1
+    envVars:
+      - key: DJANGO_DEBUG
+        value: "False"
+      - key: DJANGO_SECRET_KEY
+        generateValue: true
+      - key: DJANGO_ALLOWED_HOSTS
+        value: .onrender.com
+      - key: DJANGO_HTTPS
+        value: "True"
+      - key: DB_ENGINE
+        value: sqlite
+      - key: SQLITE_PATH
+        value: /var/data/db.sqlite3
+      - key: PRIVATE_MEDIA_ROOT
+        value: /var/data/private_media
+      - key: FABRIC_MODE
+        value: disabled

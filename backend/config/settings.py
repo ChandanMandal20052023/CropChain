@@ -95,6 +95,7 @@ AUTH_USER_MODEL = "accounts.User"
 
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
+    "whitenoise.middleware.WhiteNoiseMiddleware",
     "corsheaders.middleware.CorsMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
     "django.middleware.common.CommonMiddleware",
@@ -141,10 +142,13 @@ if DB_ENGINE in {"mysql", "mariadb"}:
         }
     }
 else:
+    sqlite_path = Path(env("SQLITE_PATH", str(BASE_DIR / "db.sqlite3")))
+    if not sqlite_path.is_absolute():
+        sqlite_path = BASE_DIR / sqlite_path
     DATABASES = {
         "default": {
             "ENGINE": "django.db.backends.sqlite3",
-            "NAME": BASE_DIR / "db.sqlite3",
+            "NAME": sqlite_path,
         }
     }
 
@@ -178,6 +182,7 @@ USE_TZ = True
 # Static and media files
 
 STATIC_URL = "static/"
+STATIC_ROOT = BASE_DIR / "staticfiles"
 MEDIA_ROOT = Path(
     env("PRIVATE_MEDIA_ROOT", str(BASE_DIR / "private_media"))
 )

@@ -1,0 +1,10 @@
+[build]
+  base = "frontend"
+  command = "python ../scripts/configure_netlify.py"
+  publish = "."
+
+[[headers]]
+  for = "/*"
+  [headers.values]
+    X-Content-Type-Options = "nosniff"
+    Referrer-Policy = "strict-origin-when-cross-origin"
