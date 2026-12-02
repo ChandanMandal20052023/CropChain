@@ -44,6 +44,22 @@
       <button type="submit" class="btn btn-primary">Verify History</button>
     </form>
 
+    <section class="qr-scanner" aria-labelledby="scannerTitle">
+      <div class="qr-scanner-copy">
+        <div>
+          <h2 id="scannerTitle">Scan a product QR code</h2>
+          <p>Use your device camera to open a CropChain product passport.</p>
+        </div>
+        <button id="startScanner" class="btn btn-secondary" type="button">Scan QR Code</button>
+      </div>
+      <div id="scannerPanel" class="scanner-panel" hidden>
+        <video id="scannerVideo" playsinline muted aria-label="Camera preview for QR scanning"></video>
+        <p id="scannerStatus" class="scanner-status" role="status" aria-live="polite">Starting camera…</p>
+        <button id="stopScanner" class="btn btn-outline" type="button">Stop camera</button>
+      </div>
+      <p class="scanner-note">Camera access requires permission and a secure connection (HTTPS or localhost). You can also enter the batch code above.</p>
+    </section>
+
     <div class="sample-chips" style="margin-bottom: 32px;">
       <span>Try demo batch:</span>
       <button type="button" class="sample-chip" data-batch="CC-2026-00123">CC-2026-00123</button>
@@ -58,6 +74,7 @@
   </div>
 
   <script src="../assets/js/deploy-config.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/qr-scanner@1.4.2/qr-scanner.umd.min.js"></script>
   <script type="module" src="../assets/js/track.js"></script>
 </body>
 </html>

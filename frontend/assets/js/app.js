@@ -1,4 +1,5 @@
 import { CONFIG } from './api.js';
+import { attachQrScanner } from './qr-scanner.js';
 
 const isDashboard = window.location.pathname.endsWith('/pages/dashboard.html');
 if (isDashboard && !CONFIG.DEMO_MODE && !sessionStorage.getItem('cc_token')) {
@@ -32,4 +33,15 @@ if (trackForm && !window.location.pathname.endsWith('/pages/track.html')) {
     }
   });
 }
+
+attachQrScanner({
+  buttonId: 'homeStartScanner',
+  panelId: 'homeScannerPanel',
+  videoId: 'homeScannerVideo',
+  statusId: 'homeScannerStatus',
+  stopId: 'homeStopScanner',
+  onBatch: batch => {
+    window.location.href = `pages/track.html?batch=${encodeURIComponent(batch)}`;
+  }
+});
 

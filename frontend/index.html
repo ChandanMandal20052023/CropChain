@@ -49,8 +49,15 @@
           required
         >
         <button type="submit" class="btn btn-primary">Track Product</button>
+        <button id="homeStartScanner" class="btn btn-outline" type="button">Scan QR Code</button>
         <a class="btn btn-outline" href="#how">Explore Journey</a>
       </form>
+
+      <section id="homeScannerPanel" class="qr-scanner scanner-panel" hidden aria-label="QR scanner">
+        <video id="homeScannerVideo" playsinline muted aria-label="Camera preview for QR scanning"></video>
+        <p id="homeScannerStatus" class="scanner-status" role="status" aria-live="polite">Starting camera…</p>
+        <button id="homeStopScanner" class="btn btn-outline" type="button">Stop camera</button>
+      </section>
 
       <div class="sample-chips" style="margin-top: 14px;">
         <span>Try demo batch:</span>
@@ -181,6 +188,7 @@
 
   <!-- Scripts -->
   <script src="assets/js/deploy-config.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/qr-scanner@1.4.2/qr-scanner.umd.min.js"></script>
   <script type="module" src="assets/js/app.js"></script>
 </body>
 </html>

@@ -389,6 +389,66 @@ input:focus, select:focus, textarea:focus {
   width: auto;
 }
 
+/* Public passport QR scanner */
+.qr-scanner {
+  margin: 0 0 16px;
+  padding: 18px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: #fff;
+}
+
+.qr-scanner-copy {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.qr-scanner h2 {
+  margin: 0;
+  color: var(--forest);
+  font-size: 17px;
+}
+
+.qr-scanner-copy p,
+.scanner-note {
+  margin: 4px 0 0;
+  color: var(--mute);
+  font-size: 13px;
+}
+
+.scanner-panel {
+  display: grid;
+  justify-items: center;
+  gap: 10px;
+  margin-top: 16px;
+}
+
+.scanner-panel[hidden] {
+  display: none;
+}
+
+.scanner-panel video {
+  width: min(100%, 440px);
+  max-height: 340px;
+  background: #14251b;
+  border-radius: 12px;
+  object-fit: cover;
+}
+
+.scanner-status {
+  margin: 0;
+  color: var(--mute);
+  text-align: center;
+  font-size: 14px;
+}
+
+.scanner-note {
+  margin-top: 12px;
+  font-size: 12px;
+}
+
 label {
   display: block;
   font-weight: 600;
@@ -764,6 +824,16 @@ tbody tr:hover {
   }
   .grid2 {
     grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 560px) {
+  .qr-scanner-copy {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+  .qr-scanner-copy .btn {
+    width: 100%;
   }
 }
 

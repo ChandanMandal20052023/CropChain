@@ -1,5 +1,6 @@
 import { api, badge, esc, fmtDate } from './api.js';
 import './app.js';
+import { attachQrScanner } from './qr-scanner.js';
 
 const resultContainer = document.getElementById('result');
 const codeInput = document.getElementById('code');
@@ -33,6 +34,20 @@ if (form) {
     fetchAndRenderPassport(code);
   });
 }
+
+attachQrScanner({
+  buttonId: 'startScanner',
+  panelId: 'scannerPanel',
+  videoId: 'scannerVideo',
+  statusId: 'scannerStatus',
+  stopId: 'stopScanner',
+  onBatch: batch => {
+    if (codeInput) codeInput.value = batch;
+    const newUrl = `${window.location.pathname}?batch=${encodeURIComponent(batch)}`;
+    window.history.pushState({ path: newUrl }, '', newUrl);
+    fetchAndRenderPassport(batch);
+  }
+});
 
 function getEventIcon(type) {
   const t = (type || '').toLowerCase();
