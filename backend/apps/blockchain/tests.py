@@ -5,6 +5,8 @@ from datetime import date
 from decimal import Decimal
 from unittest.mock import patch
 
+from django.core.management import call_command
+from django.test import override_settings
 from django.urls import reverse
 from rest_framework import status
 from rest_framework.test import APITestCase
@@ -13,7 +15,9 @@ from rest_framework_simplejwt.tokens import RefreshToken
 from apps.accounts.models import User
 from apps.batches.models import Batch
 from apps.farms.models import Farm
+from apps.traceability.models import MilestoneEvent
 
+from .adapter import HttpFabricAdapter, get_adapter
 from .models import FabricTransaction
 from .service import build_batch_creation_payload, submit_batch_creation
 
@@ -85,6 +89,9 @@ class BlockchainTests(APITestCase):
         self.assertEqual(payload["farmId"], self.farm.farm_code)
         self.assertEqual(payload["harvestDate"], "2026-06-01")
         self.assertIn("cropDetails", payload)
+        details = json.loads(payload["cropDetails"])
+        self.assertEqual(details["batchCode"], self.batch.batch_code)
+        self.assertEqual(details["batchUuid"], str(self.batch.uuid))
 
     def test_submission_uses_exported_function_and_one_json_argument(self):
         adapter = _FakeAdapter()
@@ -164,3 +171,90 @@ class BlockchainTests(APITestCase):
 
         self.assertEqual(response.status_code, status.HTTP_503_SERVICE_UNAVAILABLE)
         self.assertEqual(response.data["events"], [])
+
+    @override_settings(
+        FABRIC_MODE="enabled",
+        FABRIC_GATEWAY_URL="http://gateway-default:8081",
+        FABRIC_GATEWAY_TOKEN="secret-gateway-token",
+        FABRIC_GATEWAY_URLS={"inspector": "http://gateway-inspector:8082"},
+    )
+    def test_role_based_gateway_routing(self):
+        inspector_adapter = get_adapter(role="inspector")
+        farmer_adapter = get_adapter(role="farmer")
+
+        self.assertIsInstance(inspector_adapter, HttpFabricAdapter)
+        self.assertEqual(inspector_adapter.base_url, "http://gateway-inspector:8082")
+        self.assertEqual(farmer_adapter.base_url, "http://gateway-default:8081")
+
+    @override_settings(FABRIC_GATEWAY_TOKEN="secret-gateway-token")
+    def test_commit_callback_updates_transaction_and_milestone(self):
+        event = MilestoneEvent.objects.create(
+            batch=self.batch,
+            actor=self.farmer,
+            actor_email=self.farmer.email,
+            organization=self.farmer.pk,
+            event_type="harvested",
+            blockchain_status="SUBMITTED",
+            blockchain_tx_id="TX-CB-1",
+        )
+        tx = FabricTransaction.objects.create(
+            batch=self.batch,
+            milestone_event=event,
+            function="RecordMilestone",
+            tx_id="TX-CB-1",
+            status=FabricTransaction.TransactionStatus.SUBMITTED,
+        )
+
+        # Unauthorized callback is rejected
+        unauth = self.client.post(
+            reverse("fabric-commit-event"),
+            {"tx_id": "TX-CB-1", "status": "COMMITTED"},
+            format="json",
+        )
+        self.assertEqual(unauth.status_code, status.HTTP_401_UNAUTHORIZED)
+
+        # Authorized callback marks tx and linked milestone committed
+        resp = self.client.post(
+            reverse("fabric-commit-event"),
+            {"tx_id": "TX-CB-1", "status": "COMMITTED", "event_name": "RecordMilestone"},
+            format="json",
+            HTTP_AUTHORIZATION="Bearer secret-gateway-token",
+        )
+        self.assertEqual(resp.status_code, status.HTTP_204_NO_CONTENT)
+        tx.refresh_from_db()
+        event.refresh_from_db()
+        self.assertEqual(tx.status, FabricTransaction.TransactionStatus.COMMITTED)
+        self.assertIsNotNone(tx.confirmed_at)
+        self.assertEqual(event.blockchain_status, "COMMITTED")
+
+    def test_reconcile_command_queries_submitted_tx_and_retries_missing_tx(self):
+        submitted = FabricTransaction.objects.create(
+            batch=self.batch,
+            function="CreateBatch",
+            tx_id="TX-REC-1",
+            idempotency_key=f"CreateBatch:{self.batch.batch_code}",
+            status=FabricTransaction.TransactionStatus.SUBMITTED,
+        )
+        from .service import _payload_hash
+
+        pending_no_id = FabricTransaction.objects.create(
+            batch=self.other_batch,
+            function="CreateBatch",
+            payload_hash=_payload_hash(
+                build_batch_creation_payload(
+                    self.other_batch, f"CreateBatch:{self.other_batch.batch_code}"
+                )
+            ),
+            idempotency_key=f"CreateBatch:{self.other_batch.batch_code}",
+            status=FabricTransaction.TransactionStatus.UNKNOWN,
+        )
+
+        adapter = _FakeAdapter()
+        with patch("apps.blockchain.service.get_adapter", return_value=adapter):
+            call_command("reconcile_fabric_transactions")
+
+        submitted.refresh_from_db()
+        pending_no_id.refresh_from_db()
+        self.assertEqual(submitted.status, FabricTransaction.TransactionStatus.COMMITTED)
+        self.assertEqual(pending_no_id.tx_id, "TX-1")
+        self.assertEqual(pending_no_id.status, FabricTransaction.TransactionStatus.SUBMITTED)

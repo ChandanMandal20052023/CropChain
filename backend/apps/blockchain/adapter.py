@@ -109,15 +109,34 @@ class DisabledFabricAdapter(FabricAdapter):
         return None
 
 
+def _resolve_gateway_url(role: Optional[str] = None) -> str:
+    """Resolve the Gateway URL for a specific supply-chain role, falling back to default."""
+    from django.conf import settings
+
+    if role:
+        normalized = role.strip().lower()
+        role_urls = getattr(settings, "FABRIC_GATEWAY_URLS", None) or {}
+        if isinstance(role_urls, dict) and role_urls.get(normalized):
+            return str(role_urls[normalized]).rstrip("/")
+        env_val = os.environ.get(f"FABRIC_GATEWAY_URL_{normalized.upper()}", "").strip()
+        if env_val:
+            return env_val.rstrip("/")
+    return (
+        getattr(settings, "FABRIC_GATEWAY_URL", "")
+        or os.environ.get("FABRIC_GATEWAY_URL", "")
+    ).rstrip("/")
+
+
 class HttpFabricAdapter(FabricAdapter):
     """Client for the small Go service that uses Hyperledger's Gateway SDK."""
 
     enabled = True
 
-    def __init__(self) -> None:
+    def __init__(self, role: Optional[str] = None) -> None:
         from django.conf import settings
 
-        self.base_url = getattr(settings, "FABRIC_GATEWAY_URL", "").rstrip("/")
+        self.role = role
+        self.base_url = _resolve_gateway_url(role)
         self.token = getattr(settings, "FABRIC_GATEWAY_TOKEN", "")
         self.timeout = int(getattr(settings, "FABRIC_TIMEOUT_SECONDS", 15))
         if not self.base_url or not self.token:
@@ -160,7 +179,7 @@ class HttpFabricAdapter(FabricAdapter):
         return None
 
 
-def get_adapter() -> FabricAdapter:
+def get_adapter(role: Optional[str] = None) -> FabricAdapter:
     """Return the configured adapter implementation.
 
     The production deployment should replace this function (or the branch
@@ -180,5 +199,5 @@ def get_adapter() -> FabricAdapter:
     if mode == "disabled":
         return DisabledFabricAdapter()
     if mode == "enabled":
-        return HttpFabricAdapter()
+        return HttpFabricAdapter(role=role)
     raise FabricModeDisabledError(f"Unsupported FABRIC_MODE: {mode}")

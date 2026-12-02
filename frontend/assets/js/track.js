@@ -158,6 +158,15 @@ async function fetchAndRenderPassport(batchCode) {
             <small>Consensus Ledger</small>
             <b>Hyperledger Fabric</b>
           </div>
+          ${passport.uuid ? `
+            <div class="details-item" style="grid-column: 1 / -1;">
+              <small>Database UUID</small>
+              <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+                <code style="font-family:monospace;font-size:12px;color:var(--forest)">${esc(passport.uuid)}</code>
+                <button class="btn-copy" type="button" data-copy="${esc(passport.uuid)}" style="padding:2px 6px;font-size:11px">Copy</button>
+              </div>
+            </div>
+          ` : ''}
         </div>
 
         <hr style="border:0;border-top:1px solid var(--line);margin:20px 0">

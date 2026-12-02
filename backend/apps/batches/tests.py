@@ -2,6 +2,7 @@
 
 from datetime import date
 from decimal import Decimal
+import uuid
 
 from django.urls import reverse
 from rest_framework import status
@@ -103,13 +104,17 @@ class BatchAPITestCase(APITestCase):
         self.assertEqual(
             response.data["created_by"]["email"], "farmer@example.com"
         )
-        self.assertTrue(response.data["batch_code"].startswith("BATCH-"))
+        self.assertRegex(
+            response.data["batch_code"], r"^CC-\d{4}-\d{4}$"
+        )
         self.assertEqual(
             response.data["allowed_next_statuses"],
             ["harvested", "recalled"],
         )
 
         batch = Batch.objects.get(batch_code=response.data["batch_code"])
+        self.assertEqual(str(batch.uuid), str(response.data["uuid"]))
+        self.assertEqual(uuid.UUID(str(batch.uuid)), batch.uuid)
         self.assertEqual(batch.created_by, self.farmer)
 
     def test_farmer_cannot_create_a_batch_for_another_farm(self):
@@ -335,3 +340,21 @@ class BatchAPITestCase(APITestCase):
         self.assertEqual(
             response.data["farm"]["name"], "Green Fields"
         )
+
+    def test_batch_uuid_and_four_digit_code_are_unique(self):
+        first = self.create_batch()
+        second = self.create_batch()
+
+        self.assertRegex(first.batch_code, r"^CC-\d{4}-\d{4}$")
+        self.assertRegex(second.batch_code, r"^CC-\d{4}-\d{4}$")
+        self.assertNotEqual(first.batch_code, second.batch_code)
+        self.assertIsInstance(first.uuid, uuid.UUID)
+        self.assertNotEqual(first.uuid, second.uuid)
+
+        self.authenticate(self.farmer)
+        response = self.client.get(
+            reverse("batch-list"), {"search": str(first.uuid)}
+        )
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(len(response.data), 1)
+        self.assertEqual(response.data[0]["uuid"], str(first.uuid))

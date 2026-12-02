@@ -97,12 +97,13 @@ function filterAndRenderBatches() {
 
   const filtered = batchesSnapshot.filter(batch => {
     const code = (batch.batch_code || `BATCH-${batch.id}`).toLowerCase();
+    const uuidStr = (batch.uuid || '').toLowerCase();
     const crop = (batch.crop_name || '').toLowerCase();
     const variety = (batch.variety || '').toLowerCase();
     const currentStage = (batch.current_stage || batch.status || '').toUpperCase();
     const ledgerStatus = (batch.blockchain?.status || 'NOT_SUBMITTED').toUpperCase();
 
-    const matchesQuery = !query || code.includes(query) || crop.includes(query) || variety.includes(query);
+    const matchesQuery = !query || code.includes(query) || uuidStr.includes(query) || crop.includes(query) || variety.includes(query);
     const matchesStage = !stageVal || currentStage.includes(stageVal);
     const matchesLedger = !ledgerVal || (
       ledgerVal === 'COMMITTED' ? ['COMMITTED', 'CONFIRMED'].includes(ledgerStatus) :
@@ -445,6 +446,13 @@ async function openBatch(code) {
             <div>${ledgerSummary(transaction)}</div>
           </div>
         </div>
+        ${batch.uuid ? `
+          <div style="margin-top: 14px; font-size: 13px; color: var(--mute); display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+            <span>Database UUID:</span>
+            <code style="background:#fbf9f4;border:1px solid var(--line);color:var(--ink);padding:2px 6px;border-radius:4px;font-size:12px;">${esc(batch.uuid)}</code>
+            <button class="btn-copy" data-copy="${esc(batch.uuid)}" type="button">📋 Copy UUID</button>
+          </div>
+        ` : ''}
         ${txId ? `
           <div style="margin-top: 14px; font-size: 13px; color: var(--mute); display:flex; align-items:center; gap:8px;">
             <span>Transaction ID:</span>

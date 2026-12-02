@@ -1,5 +1,7 @@
 """API views for batches."""
 
+import uuid
+
 from django.contrib.auth import get_user_model
 from django.db.models import Q
 from rest_framework import generics, status
@@ -77,13 +79,18 @@ class BatchListCreateView(generics.ListCreateAPIView):
 
         search = params.get("search", "").strip()
         if search:
-            queryset = queryset.filter(
+            search_query = (
                 Q(batch_code__icontains=search)
                 | Q(crop_name__icontains=search)
                 | Q(variety__icontains=search)
                 | Q(farm__name__icontains=search)
                 | Q(farm__farm_code__icontains=search)
             )
+            try:
+                search_query |= Q(uuid=uuid.UUID(search))
+            except ValueError:
+                pass
+            queryset = queryset.filter(search_query)
         return queryset
 
     def create(self, request, *args, **kwargs):

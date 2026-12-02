@@ -474,3 +474,147 @@ func mustMarshal(v interface{}) []byte {
 	b, _ := json.Marshal(v)
 	return b
 }
+
+func TestCreateBatchWithCanonicalBatchID(t *testing.T) {
+	ctx, stub := createTestContext(chaincode.FarmerMSP, chaincode.RoleFarmer, "FARMER-001")
+	contract := new(chaincode.AgroVaaniContract)
+
+	input := chaincode.CreateBatchInput{
+		TxKey:       "tx_canonical_01",
+		BatchID:     "CC-2026-4829",
+		CropType:    "Basmati Rice",
+		Quantity:    500.0,
+		Unit:        "kg",
+		FarmID:      "FARM-PUNJAB-12",
+		HarvestDate: "2026-08-23",
+	}
+	inputBytes, _ := json.Marshal(input)
+
+	batch, err := contract.CreateBatch(ctx, string(inputBytes))
+	assert.NoError(t, err)
+	assert.Equal(t, "CC-2026-4829", batch.BatchID)
+	assert.Equal(t, "FARMER-001", batch.CurrentOwner)
+
+	// Duplicate canonical batch ID with a new txKey must be rejected
+	dupInput := input
+	dupInput.TxKey = "tx_canonical_02"
+	dupBytes, _ := json.Marshal(dupInput)
+	_, err = contract.CreateBatch(ctx, string(dupBytes))
+	assert.Error(t, err)
+	assert.Contains(t, err.Error(), "already exists")
+
+	// Verify batch is retrievable via GetBatch and GetBatchEvents
+	saved, err := contract.GetBatch(ctx, "CC-2026-4829")
+	assert.NoError(t, err)
+	assert.Equal(t, "CC-2026-4829", saved.BatchID)
+	_ = stub
+}
+
+func TestRecordMilestoneAndRoleAuthorization(t *testing.T) {
+	farmerCtx, stub := createTestContext(chaincode.FarmerMSP, chaincode.RoleFarmer, "FARMER-001")
+	contract := new(chaincode.AgroVaaniContract)
+
+	// Create canonical batch
+	createInput, _ := json.Marshal(chaincode.CreateBatchInput{
+		TxKey:    "tx_ms_create",
+		BatchID:  "CC-2026-1024",
+		CropType: "Wheat",
+		Quantity: 300.0,
+		Unit:     "kg",
+	})
+	_, err := contract.CreateBatch(farmerCtx, string(createInput))
+	assert.NoError(t, err)
+
+	// Farmer can record "harvested"
+	harvestEventBytes, _ := json.Marshal(chaincode.RecordMilestoneInput{
+		TxKey:     "tx_ms_harvest",
+		BatchID:   "CC-2026-1024",
+		EventType: "harvested",
+		Data:      map[string]interface{}{"moisture": "12.0%"},
+	})
+	evt, err := contract.RecordMilestone(farmerCtx, string(harvestEventBytes))
+	assert.NoError(t, err)
+	assert.Equal(t, "harvested", evt.EventType)
+
+	// Idempotent replay returns same event
+	evtReplay, err := contract.RecordMilestone(farmerCtx, string(harvestEventBytes))
+	assert.NoError(t, err)
+	assert.Equal(t, evt.EventID, evtReplay.EventID)
+
+	// Farmer MUST NOT record "inspection_completed"
+	badRoleBytes, _ := json.Marshal(chaincode.RecordMilestoneInput{
+		TxKey:     "tx_ms_bad_role",
+		BatchID:   "CC-2026-1024",
+		EventType: "inspection_completed",
+	})
+	_, err = contract.RecordMilestone(farmerCtx, string(badRoleBytes))
+	assert.Error(t, err)
+
+	// WarehouseMSP (sharing world state stub) can record "warehouse_received"
+	whCtx := &MockTransactionContext{
+		stub:           stub,
+		clientIdentity: &MockClientIdentity{mspID: chaincode.WarehouseMSP, role: chaincode.RoleWarehouse, actorID: "WH-001", commonName: "WH-001"},
+	}
+	whEventBytes, _ := json.Marshal(chaincode.RecordMilestoneInput{
+		TxKey:     "tx_ms_wh",
+		BatchID:   "CC-2026-1024",
+		EventType: "warehouse_received",
+	})
+	whEvt, err := contract.RecordMilestone(whCtx, string(whEventBytes))
+	assert.NoError(t, err)
+	assert.Equal(t, "warehouse_received", whEvt.EventType)
+
+	// Query events
+	events, err := contract.GetBatchEvents(whCtx, "CC-2026-1024")
+	assert.NoError(t, err)
+	assert.GreaterOrEqual(t, len(events), 3)
+}
+
+func TestRecordInspectionAndNonCustodianRejection(t *testing.T) {
+	farmerCtx, stub := createTestContext(chaincode.FarmerMSP, chaincode.RoleFarmer, "FARMER-001")
+	contract := new(chaincode.AgroVaaniContract)
+
+	createInput, _ := json.Marshal(chaincode.CreateBatchInput{
+		TxKey:    "tx_insp_create",
+		BatchID:  "CC-2026-7788",
+		CropType: "Rice",
+		Quantity: 200.0,
+		Unit:     "kg",
+	})
+	_, err := contract.CreateBatch(farmerCtx, string(createInput))
+	assert.NoError(t, err)
+
+	// Non-inspector cannot call RecordInspection
+	inspBytes, _ := json.Marshal(chaincode.RecordInspectionInput{
+		TxKey:            "tx_insp_1",
+		BatchID:          "CC-2026-7788",
+		InspectionType:   "Moisture Test",
+		InspectionResult: "PASSED",
+		EvidenceHash:     "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+	})
+	_, err = contract.RecordInspection(farmerCtx, string(inspBytes))
+	assert.Error(t, err)
+
+	// InspectorMSP succeeds
+	inspCtx := &MockTransactionContext{
+		stub:           stub,
+		clientIdentity: &MockClientIdentity{mspID: chaincode.InspectorMSP, role: chaincode.RoleInspector, actorID: "INSP-001", commonName: "INSP-001"},
+	}
+	evt, err := contract.RecordInspection(inspCtx, string(inspBytes))
+	assert.NoError(t, err)
+	assert.Equal(t, chaincode.EventQualityCheck, evt.EventType)
+
+	// Another farmer (non-custodian) cannot TransferBatch
+	otherFarmerCtx := &MockTransactionContext{
+		stub:           stub,
+		clientIdentity: &MockClientIdentity{mspID: chaincode.FarmerMSP, role: chaincode.RoleFarmer, actorID: "FARMER-OTHER", commonName: "FARMER-OTHER"},
+	}
+	transferBytes, _ := json.Marshal(chaincode.TransferBatchInput{
+		TxKey:     "tx_steal",
+		BatchID:   "CC-2026-7788",
+		ToActorID: "CC-001",
+		ToOrgMSP:  chaincode.CollectionCenterMSP,
+	})
+	_, err = contract.TransferBatch(otherFarmerCtx, string(transferBytes))
+	assert.Error(t, err)
+}

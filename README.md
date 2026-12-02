@@ -170,6 +170,15 @@ flowchart TD
 | **Audit & Security** | **Immutable Audit Logs** | Comprehensive action and actor logging with IP address capture and metadata tracking. | **In Progress** |
 | **Telemetry** | **IoT & GPS Monitoring** | Real-time temperature, humidity, and location tracking for transit containers and silos. | **Planned** |
 
+### 🆔 Batch Identification & Generation Capacity
+
+Every crop batch carries a dual-identifier design in the database (`Batch` model):
+
+| Identifier | Format / Type | Capacity | Purpose |
+|---|---|---|---|
+| **`batch_code`** | `CC-YYYY-XXXX` (4-digit numeric suffix, `0000`–`9999`) | **10,000 unique batches / year** | Short, human-readable code for QR codes, labels, and public passport lookup. |
+| **`uuid`** | Standard 128-bit UUID v4 (`UUIDField`, unique & indexed) | **$2^{122} \approx 5.3 \times 10^{36}$** (globally unlimited) | Immutable database identifier, API search key, and Fabric `cropDetails.batchUuid` anchor. |
+
 ---
 
 ## 🛠️ Technology Stack

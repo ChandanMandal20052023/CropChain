@@ -138,6 +138,7 @@ class BatchPublicTrackView(APIView):
 
         return Response(
             {
+                "uuid": str(batch.uuid),
                 "batch_code": batch.batch_code,
                 "crop_name": batch.crop_name,
                 "variety": batch.variety,

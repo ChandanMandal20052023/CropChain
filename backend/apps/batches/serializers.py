@@ -28,6 +28,7 @@ class BatchSerializer(serializers.ModelSerializer):
         model = Batch
         fields = (
             "id",
+            "uuid",
             "batch_code",
             "farm",
             "created_by",

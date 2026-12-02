@@ -1,6 +1,7 @@
 """Crop batch model for CropChain."""
 
 import secrets
+import uuid
 from decimal import Decimal
 
 from django.conf import settings
@@ -51,6 +52,12 @@ class Batch(models.Model):
         Status.RECALLED: frozenset(),
     }
 
+    uuid = models.UUIDField(
+        default=uuid.uuid4,
+        unique=True,
+        editable=False,
+        db_index=True,
+    )
     batch_code = models.CharField(max_length=32, unique=True, editable=False)
     farm = models.ForeignKey(
         "farms.Farm",
@@ -109,10 +116,24 @@ class Batch(models.Model):
     @classmethod
     def _generate_unique_code(cls):
         year = timezone.now().year
-        for _ in range(10):
-            code = f"BATCH-{year}-{secrets.token_hex(3).upper()}"
+        prefix = f"CC-{year}-"
+        for _ in range(25):
+            code = f"{prefix}{secrets.randbelow(10000):04d}"
             if not cls.objects.filter(batch_code=code).exists():
                 return code
+
+        existing = set(
+            cls.objects.filter(batch_code__startswith=prefix).values_list(
+                "batch_code", flat=True
+            )
+        )
+        candidates = [
+            f"{prefix}{n:04d}"
+            for n in range(10000)
+            if f"{prefix}{n:04d}" not in existing
+        ]
+        if candidates:
+            return secrets.choice(candidates)
         raise RuntimeError("Unable to generate a unique batch code.")
 
     @property

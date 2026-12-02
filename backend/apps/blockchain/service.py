@@ -67,6 +67,7 @@ def build_batch_creation_payload(batch: Batch, tx_key: str) -> Dict[str, Any]:
         "cropDetails": json.dumps({
             "variety": batch.variety,
             "batchCode": batch.batch_code,
+            "batchUuid": str(batch.uuid),
         }, sort_keys=True),
     }
 
@@ -128,7 +129,7 @@ def submit_batch_creation(
         return tx
 
     try:
-        adapter = get_adapter()
+        adapter = get_adapter(role=getattr(created_by, "role", None) or "farmer")
         result = adapter.submit(
             _chaincode(),
             "CreateBatch",
@@ -207,7 +208,8 @@ def submit_milestone_event(event: MilestoneEvent) -> FabricTransaction:
     if tx.tx_id:
         return tx
     try:
-        result = get_adapter().submit(
+        actor_role = getattr(event.actor, "role", None) if event.actor_id else None
+        result = get_adapter(role=actor_role).submit(
             _chaincode(), "RecordMilestone",
             [json.dumps(payload, sort_keys=True, default=str)],
         )
@@ -277,7 +279,8 @@ def submit_quality_inspection(inspection: QualityInspection) -> FabricTransactio
     if tx.tx_id:
         return tx
     try:
-        result = get_adapter().submit(
+        insp_role = getattr(inspection.inspector, "role", None) or "inspector"
+        result = get_adapter(role=insp_role).submit(
             _chaincode(), "RecordInspection",
             [json.dumps(payload, sort_keys=True, default=str)],
         )

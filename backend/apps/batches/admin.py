@@ -9,6 +9,7 @@ from .models import Batch
 class BatchAdmin(admin.ModelAdmin):
     list_display = (
         "batch_code",
+        "uuid",
         "crop_name",
         "farm",
         "quantity",
@@ -20,6 +21,7 @@ class BatchAdmin(admin.ModelAdmin):
     list_filter = ("status", "unit", "is_public", "farm__is_verified")
     search_fields = (
         "batch_code",
+        "uuid",
         "crop_name",
         "variety",
         "farm__name",
@@ -27,13 +29,14 @@ class BatchAdmin(admin.ModelAdmin):
         "created_by__email",
     )
     list_select_related = ("farm", "created_by")
-    readonly_fields = ("batch_code", "created_at", "updated_at")
+    readonly_fields = ("uuid", "batch_code", "created_at", "updated_at")
     autocomplete_fields = ("farm", "created_by")
     fieldsets = (
         (
             None,
             {
                 "fields": (
+                    "uuid",
                     "batch_code",
                     "farm",
                     "created_by",

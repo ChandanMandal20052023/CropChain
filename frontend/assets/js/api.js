@@ -309,9 +309,14 @@ function simulateDemo(path, method, body) {
       // Batch listing
       if (path === '/batches/' || path === '/batches' || path.startsWith('/batches/?')) {
         if (method === 'POST') {
+          const digits = String(Math.floor(Math.random() * 10000)).padStart(4, '0');
+          const batchUuid = typeof crypto !== 'undefined' && crypto.randomUUID
+            ? crypto.randomUUID()
+            : `demo-${Date.now()}-${digits}`;
           const newBatch = {
             id: DEMO.batches.length + 1,
-            batch_code: `CC-${new Date().getFullYear()}-${String(DEMO.batches.length + 1).padStart(5, '0')}`,
+            uuid: batchUuid,
+            batch_code: `CC-${new Date().getFullYear()}-${digits}`,
             crop_name: body.crop_name || 'Crop',
             quantity: body.quantity || 100,
             unit: body.unit || 'kg',
